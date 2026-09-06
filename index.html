@@ -1,0 +1,3676 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no"
+    />
+    <title>HomeOps • Household Financial & Grocery Engine</title>
+    <!-- Google Fonts: Plus Jakarta Sans -->
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap"
+      rel="stylesheet"
+    />
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <script>
+      tailwind.config = {
+        theme: {
+          extend: {
+            fontFamily: {
+              sans: ['"Plus Jakarta Sans"', "sans-serif"],
+            },
+            colors: {
+              forest: {
+                50: "#f2f7f5",
+                100: "#e1ede8",
+                200: "#c4dbd2",
+                300: "#9bc0b4",
+                400: "#6ea092",
+                500: "#4c8475",
+                600: "#38695d",
+                700: "#2c534a",
+                800: "#23433c",
+                900: "#153e35",
+                950: "#0d2822",
+              },
+              mint: {
+                400: "#34d399",
+                500: "#10b981",
+                600: "#059669",
+              },
+            },
+          },
+        },
+      };
+    </script>
+    <style>
+      html {
+        -webkit-tap-highlight-color: transparent;
+      }
+      body {
+        font-family: "Plus Jakarta Sans", sans-serif;
+      }
+      .pb-safe {
+        padding-bottom: calc(env(safe-area-inset-bottom, 1rem) + 4.75rem);
+      }
+      @media (min-width: 768px) {
+        .pb-safe {
+          padding-bottom: 2rem;
+        }
+      }
+      ::-webkit-scrollbar {
+        width: 5px;
+        height: 5px;
+      }
+      ::-webkit-scrollbar-track {
+        background: #f8fafc;
+      }
+      ::-webkit-scrollbar-thumb {
+        background: #cbd5e1;
+        border-radius: 9999px;
+      }
+      ::-webkit-scrollbar-thumb:hover {
+        background: #94a3b8;
+      }
+
+      .striped-capsule {
+        background: repeating-linear-gradient(
+          -45deg,
+          #e2e8f0,
+          #e2e8f0 3px,
+          #cbd5e1 3px,
+          #cbd5e1 6px
+        );
+      }
+    </style>
+  </head>
+  <body class="bg-[#F4F5F7] text-slate-800 antialiased font-sans min-h-screen">
+    <!-- TOAST NOTIFICATIONS -->
+    <div
+      id="toast-container"
+      class="fixed top-4 right-4 z-[110] flex flex-col gap-2 pointer-events-none max-w-sm w-full px-3"
+      style="z-index: 1100"
+    ></div>
+
+    <!-- CONFIRMATION MODAL -->
+    <div
+      id="confirm-modal"
+      class="fixed inset-0 bg-slate-950/75 backdrop-blur-xs z-[100] flex items-center justify-center p-4 hidden"
+      style="z-index: 1000"
+    >
+      <div
+        class="bg-white rounded-[28px] max-w-md w-full p-6 sm:p-7 shadow-2xl space-y-4 border border-slate-100 animate-in fade-in zoom-in duration-150"
+      >
+        <div class="flex items-start gap-4">
+          <div
+            id="confirm-icon-box"
+            class="p-3 bg-amber-100 text-amber-700 rounded-2xl shrink-0"
+          >
+            <i
+              id="confirm-icon"
+              data-lucide="alert-triangle"
+              class="w-6 h-6"
+            ></i>
+          </div>
+          <div>
+            <h3
+              id="confirm-title"
+              class="text-base font-extrabold text-slate-900"
+            >
+              Are you sure?
+            </h3>
+            <p
+              id="confirm-message"
+              class="text-xs text-slate-500 mt-1 leading-relaxed"
+            >
+              This action cannot be undone.
+            </p>
+          </div>
+        </div>
+        <div class="pt-4 flex gap-3 justify-end border-t border-slate-100">
+          <button
+            type="button"
+            onclick="closeConfirmModal(false)"
+            class="px-5 py-2.5 rounded-full border border-slate-200 text-slate-700 font-semibold text-xs hover:bg-slate-50 transition"
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            id="confirm-action-btn"
+            class="px-6 py-2.5 rounded-full bg-forest-900 text-white font-bold text-xs hover:bg-forest-800 shadow transition"
+          >
+            Confirm
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- MODAL: ITEM & BILL INSPECTOR -->
+    <div
+      id="detail-modal"
+      class="fixed inset-0 bg-slate-950/60 backdrop-blur-xs z-50 flex items-center justify-center p-4 hidden"
+    >
+      <div
+        class="bg-white rounded-[28px] max-w-lg w-full p-6 shadow-2xl space-y-5 border border-slate-100 max-h-[90vh] overflow-y-auto"
+      >
+        <div class="flex justify-between items-start">
+          <div class="flex items-center gap-3">
+            <div
+              id="detail-badge-icon"
+              class="p-2.5 bg-forest-50 text-forest-900 rounded-2xl"
+            >
+              <i data-lucide="package" class="w-6 h-6"></i>
+            </div>
+            <div>
+              <span
+                id="detail-subtext"
+                class="text-[11px] font-bold text-slate-400 uppercase tracking-wider"
+                >Item Details</span
+              >
+              <h3
+                id="detail-title"
+                class="text-lg font-black text-slate-900 leading-snug"
+              >
+                Product Name
+              </h3>
+            </div>
+          </div>
+          <button
+            onclick="closeModal('detail-modal')"
+            class="text-slate-400 hover:text-slate-700 p-1.5 rounded-xl hover:bg-slate-100 transition"
+          >
+            <i data-lucide="x" class="w-5 h-5"></i>
+          </button>
+        </div>
+        <div id="detail-body" class="space-y-4 text-xs"></div>
+        <div
+          class="pt-3 border-t border-slate-100 flex justify-between items-center"
+          id="detail-actions-footer"
+        ></div>
+      </div>
+    </div>
+
+    <!-- MODAL: EXPENSE RECORD TABLE MODAL -->
+    <div
+      id="expense-detail-modal"
+      class="fixed inset-0 bg-slate-950/60 backdrop-blur-xs z-50 flex items-center justify-center p-3 md:p-5 hidden"
+    >
+      <div
+        class="bg-white rounded-[28px] max-w-2xl w-full shadow-2xl border border-slate-200/80 max-h-[90vh] flex flex-col overflow-hidden animate-in fade-in zoom-in duration-150"
+      >
+        <div
+          class="px-6 py-4 border-b border-slate-100 flex justify-between items-center bg-white"
+        >
+          <div class="flex items-center gap-3">
+            <div
+              class="w-9 h-9 rounded-2xl bg-forest-50 text-forest-900 flex items-center justify-center font-bold"
+            >
+              <i data-lucide="receipt" class="w-5 h-5"></i>
+            </div>
+            <div>
+              <h3
+                class="text-base font-black text-slate-900 leading-tight"
+                id="exp-detail-title"
+              >
+                Transaction Record
+              </h3>
+              <span
+                class="text-[11px] text-slate-400 font-medium"
+                id="exp-detail-subtitle"
+                >Audited entry in expense ledger</span
+              >
+            </div>
+          </div>
+          <button
+            onclick="closeModal('expense-detail-modal')"
+            class="text-slate-400 hover:text-slate-700 p-2 rounded-full hover:bg-slate-100 transition"
+          >
+            <i data-lucide="x" class="w-5 h-5"></i>
+          </button>
+        </div>
+
+        <div
+          class="px-6 py-3.5 bg-slate-50/70 border-b border-slate-100 grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs"
+        >
+          <div>
+            <span
+              class="text-[10px] uppercase font-bold text-slate-400 block mb-0.5"
+              >Date</span
+            >
+            <span class="font-bold text-slate-800" id="exp-meta-date"
+              >2026-09-06</span
+            >
+          </div>
+          <div>
+            <span
+              class="text-[10px] uppercase font-bold text-slate-400 block mb-0.5"
+              >Category</span
+            >
+            <span
+              class="inline-flex px-2 py-0.5 rounded-full text-[10px] font-bold bg-white border border-slate-200 text-forest-900"
+              id="exp-meta-category"
+              >Groceries</span
+            >
+          </div>
+          <div>
+            <span
+              class="text-[10px] uppercase font-bold text-slate-400 block mb-0.5"
+              >Payment</span
+            >
+            <span class="font-bold text-slate-800" id="exp-meta-method"
+              >GCash</span
+            >
+          </div>
+          <div>
+            <span
+              class="text-[10px] uppercase font-bold text-slate-400 block mb-0.5"
+              >Total Amount</span
+            >
+            <span
+              class="font-black text-sm text-forest-900"
+              id="exp-meta-amount"
+              >₱0.00</span
+            >
+          </div>
+        </div>
+
+        <div
+          class="flex-1 overflow-y-auto p-6 space-y-4"
+          id="exp-detail-table-area"
+        ></div>
+
+        <div
+          class="px-6 py-3.5 border-t border-slate-100 bg-white flex items-center justify-between"
+        >
+          <span
+            class="text-[11px] font-semibold text-slate-400"
+            id="exp-detail-footer-count"
+            >Showing 0 item(s)</span
+          >
+          <button
+            type="button"
+            onclick="closeModal('expense-detail-modal')"
+            class="px-6 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-full text-xs transition"
+          >
+            Close Record
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- MAIN APP SHELL -->
+    <div class="min-h-screen flex flex-col md:flex-row">
+      <!-- SIDEBAR -->
+      <aside
+        class="hidden md:flex md:w-60 flex-col bg-white border-r border-slate-200/80 p-5 justify-between shrink-0 sticky top-0 h-screen"
+      >
+        <div>
+          <div class="flex items-center gap-3 mb-8 px-2">
+            <div
+              class="w-9 h-9 rounded-2xl bg-forest-900 flex items-center justify-center text-mint-400 shadow-sm"
+            >
+              <i data-lucide="leaf" class="w-5 h-5"></i>
+            </div>
+            <div>
+              <h1
+                class="font-black text-slate-900 text-lg tracking-tight leading-none"
+              >
+                HomeOps
+              </h1>
+              <span class="text-[10px] text-slate-400 font-medium"
+                >Household OS</span
+              >
+            </div>
+          </div>
+
+          <div class="mb-6">
+            <span
+              class="text-[10px] font-black uppercase text-slate-400 px-3 tracking-wider block mb-2"
+              >Menu</span
+            >
+            <nav class="space-y-1 text-xs font-bold">
+              <button
+                onclick="switchTab('dashboard')"
+                class="nav-btn w-full flex items-center gap-3 px-3.5 py-2.5 rounded-2xl transition bg-forest-900 text-white shadow-xs"
+                data-tab="dashboard"
+              >
+                <i data-lucide="layout-grid" class="w-4 h-4"></i>
+                <span>Dashboard</span>
+              </button>
+              <button
+                onclick="switchTab('grocery')"
+                class="nav-btn w-full flex items-center gap-3 px-3.5 py-2.5 rounded-2xl transition text-slate-500 hover:bg-slate-50 hover:text-slate-900"
+                data-tab="grocery"
+              >
+                <i data-lucide="shopping-bag" class="w-4 h-4"></i>
+                <span>Grocery & Restock</span>
+              </button>
+              <button
+                onclick="switchTab('bills')"
+                class="nav-btn w-full flex items-center gap-3 px-3.5 py-2.5 rounded-2xl transition text-slate-500 hover:bg-slate-50 hover:text-slate-900"
+                data-tab="bills"
+              >
+                <i data-lucide="calendar" class="w-4 h-4"></i>
+                <span>Recurring Bills</span>
+              </button>
+              <button
+                onclick="switchTab('expenses')"
+                class="nav-btn w-full flex items-center gap-3 px-3.5 py-2.5 rounded-2xl transition text-slate-500 hover:bg-slate-50 hover:text-slate-900"
+                data-tab="expenses"
+              >
+                <i data-lucide="file-text" class="w-4 h-4"></i>
+                <span>Expense Log</span>
+              </button>
+            </nav>
+          </div>
+
+          <div>
+            <span
+              class="text-[10px] font-black uppercase text-slate-400 px-3 tracking-wider block mb-2"
+              >Management</span
+            >
+            <nav class="space-y-1 text-xs font-semibold text-slate-500">
+              <button
+                onclick="editBudgetPool()"
+                class="w-full flex items-center gap-3 px-3.5 py-2.5 rounded-2xl hover:bg-slate-50 hover:text-slate-900 transition"
+              >
+                <i data-lucide="sliders" class="w-4 h-4"></i>
+                <span>Budget Ceiling</span>
+              </button>
+            </nav>
+          </div>
+        </div>
+
+        <div
+          class="p-4 bg-forest-900 text-white rounded-3xl relative overflow-hidden shadow-md"
+        >
+          <div class="flex items-center gap-2 mb-2">
+            <span class="w-2 h-2 rounded-full bg-mint-400 animate-pulse"></span>
+            <span
+              class="text-[10px] font-bold text-mint-400 uppercase tracking-wider"
+              >Storage Active</span
+            >
+          </div>
+          <h4 class="text-xs font-black text-white leading-snug">
+            HomeOps Database
+          </h4>
+          <p class="text-[10px] text-slate-300 mt-0.5">
+            Ready for Railway PostgreSQL
+          </p>
+        </div>
+      </aside>
+
+      <!-- MAIN BODY -->
+      <main class="flex-1 p-4 md:p-8 max-w-6xl mx-auto w-full pb-safe">
+        <header class="flex items-center justify-between gap-4 mb-6 pb-2">
+          <div class="relative flex-1 max-w-md hidden sm:block">
+            <i
+              data-lucide="search"
+              class="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2"
+            ></i>
+            <input
+              type="text"
+              placeholder="Search grocery item, bills, or tasks..."
+              class="w-full pl-9 pr-12 py-2.5 bg-white border border-slate-200/80 rounded-full text-xs font-medium focus:ring-2 focus:ring-forest-900 focus:outline-none shadow-2xs transition"
+            />
+            <span
+              class="absolute right-3.5 top-1/2 -translate-y-1/2 text-[10px] font-bold text-slate-400 bg-slate-100 px-1.5 py-0.5 rounded-md border border-slate-200"
+              >⌘ F</span
+            >
+          </div>
+
+          <div class="sm:hidden flex items-center gap-2">
+            <div
+              class="w-8 h-8 rounded-xl bg-forest-900 flex items-center justify-center text-mint-400"
+            >
+              <i data-lucide="leaf" class="w-4 h-4"></i>
+            </div>
+            <span class="font-black text-slate-900 text-base">HomeOps</span>
+          </div>
+
+          <div class="flex items-center gap-2.5">
+            <button
+              class="w-9 h-9 rounded-full bg-white border border-slate-200/80 flex items-center justify-center text-slate-600 hover:text-slate-900 shadow-2xs transition relative"
+              title="Notifications"
+            >
+              <i data-lucide="bell" class="w-4 h-4"></i>
+              <span
+                class="w-2 h-2 rounded-full bg-mint-500 absolute top-2 right-2"
+              ></span>
+            </button>
+
+            <div
+              class="flex items-center gap-2 pl-2 pr-3 py-1 bg-white border border-slate-200/80 rounded-full shadow-2xs cursor-pointer"
+              onclick="editBudgetPool()"
+            >
+              <div
+                class="w-7 h-7 rounded-full bg-forest-100 text-forest-900 font-black text-[11px] flex items-center justify-center"
+              >
+                HO
+              </div>
+              <div class="text-left leading-none hidden sm:block">
+                <span class="text-xs font-extrabold text-slate-900 block"
+                  >Home Admin</span
+                >
+                <span class="text-[9px] text-slate-400 font-medium"
+                  >Pool:
+                  <span id="top-bar-pool" class="text-forest-900 font-bold"
+                    >₱40,000</span
+                  ></span
+                >
+              </div>
+            </div>
+          </div>
+        </header>
+
+        <!-- TAB 1: ALLOCATION & OVERVIEW -->
+        <section id="tab-dashboard" class="tab-content space-y-6">
+          <div
+            class="flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+          >
+            <div>
+              <h2
+                class="text-2xl md:text-3xl font-black text-slate-900 tracking-tight"
+              >
+                Dashboard
+              </h2>
+              <p class="text-xs text-slate-500 mt-0.5">
+                Plan, allocate, and monitor your household cash flow with ease.
+              </p>
+            </div>
+            <div class="flex items-center gap-2.5 self-start sm:self-auto">
+              <button
+                onclick="openBundleModal()"
+                class="px-5 py-2.5 bg-forest-900 hover:bg-forest-800 text-white font-bold text-xs rounded-full shadow-sm flex items-center gap-1.5 transition active:scale-95"
+              >
+                <i data-lucide="plus" class="w-4 h-4"></i>
+                <span>Restock Groceries</span>
+              </button>
+              <button
+                onclick="openAddBillModal()"
+                class="px-5 py-2.5 bg-white hover:bg-slate-50 border border-slate-200/90 text-slate-700 font-bold text-xs rounded-full shadow-2xs transition"
+              >
+                <span>+ Add Bill</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- 4 Top Cards -->
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <div
+              class="bg-forest-900 text-white p-5 rounded-[26px] shadow-sm flex flex-col justify-between relative overflow-hidden"
+            >
+              <div class="flex justify-between items-start">
+                <span class="text-xs font-semibold text-slate-300"
+                  >Monthly Expense Pool</span
+                >
+                <button
+                  onclick="editBudgetPool()"
+                  class="w-7 h-7 rounded-full bg-forest-800/80 hover:bg-forest-700 flex items-center justify-center text-white transition"
+                >
+                  <i data-lucide="arrow-up-right" class="w-4 h-4"></i>
+                </button>
+              </div>
+              <div class="my-4">
+                <h3
+                  class="text-2xl md:text-3xl font-black text-white tracking-tight"
+                  id="kpi-budget"
+                >
+                  ₱40,000.00
+                </h3>
+              </div>
+              <div
+                class="flex items-center gap-1.5 text-[10px] text-mint-400 font-medium"
+              >
+                <span
+                  class="px-2 py-0.5 rounded-md bg-forest-800/90 text-mint-400 font-bold"
+                  >Active</span
+                >
+                <span>Calibrated ceiling target</span>
+              </div>
+            </div>
+
+            <div
+              class="bg-white p-5 rounded-[26px] border border-slate-200/80 shadow-2xs flex flex-col justify-between"
+            >
+              <div class="flex justify-between items-start">
+                <span class="text-xs font-semibold text-slate-600"
+                  >Total Spent (MTD)</span
+                >
+                <div
+                  class="w-7 h-7 rounded-full border border-slate-200 flex items-center justify-center text-slate-600"
+                >
+                  <i data-lucide="arrow-up-right" class="w-4 h-4"></i>
+                </div>
+              </div>
+              <div class="my-4">
+                <h3
+                  class="text-2xl md:text-3xl font-black text-slate-900 tracking-tight"
+                  id="kpi-spent"
+                >
+                  ₱0.00
+                </h3>
+              </div>
+              <div
+                class="flex items-center gap-1.5 text-[10px] text-slate-500 font-medium"
+              >
+                <span
+                  class="px-2 py-0.5 rounded-md bg-slate-100 font-bold text-slate-700"
+                  id="kpi-burn-badge"
+                  >0%</span
+                >
+                <span id="kpi-burn-rate">of total pool utilized</span>
+              </div>
+            </div>
+
+            <div
+              class="bg-white p-5 rounded-[26px] border border-slate-200/80 shadow-2xs flex flex-col justify-between"
+            >
+              <div class="flex justify-between items-start">
+                <span class="text-xs font-semibold text-slate-600"
+                  >Liquid Buffer</span
+                >
+                <div
+                  class="w-7 h-7 rounded-full border border-slate-200 flex items-center justify-center text-slate-600"
+                >
+                  <i data-lucide="arrow-up-right" class="w-4 h-4"></i>
+                </div>
+              </div>
+              <div class="my-4">
+                <h3
+                  class="text-2xl md:text-3xl font-black text-forest-900 tracking-tight"
+                  id="kpi-remaining"
+                >
+                  ₱40,000.00
+                </h3>
+              </div>
+              <div
+                class="flex items-center gap-1.5 text-[10px] text-slate-500 font-medium"
+              >
+                <span
+                  class="px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 font-bold"
+                  >Unallocated</span
+                >
+                <span>Emergency & flex pool</span>
+              </div>
+            </div>
+
+            <div
+              class="bg-white p-5 rounded-[26px] border border-slate-200/80 shadow-2xs flex flex-col justify-between"
+            >
+              <div class="flex justify-between items-start">
+                <span class="text-xs font-semibold text-slate-600"
+                  >Pending Obligations</span
+                >
+                <div
+                  class="w-7 h-7 rounded-full border border-slate-200 flex items-center justify-center text-slate-600"
+                >
+                  <i data-lucide="arrow-up-right" class="w-4 h-4"></i>
+                </div>
+              </div>
+              <div class="my-4">
+                <h3
+                  class="text-2xl md:text-3xl font-black text-slate-900 tracking-tight"
+                  id="kpi-pending-bills"
+                >
+                  0
+                </h3>
+              </div>
+              <div
+                class="flex items-center gap-1.5 text-[10px] text-slate-500 font-medium"
+              >
+                <span
+                  class="px-2 py-0.5 rounded-md bg-amber-50 text-amber-700 font-bold"
+                  id="kpi-urgent-groceries"
+                  >0 Needs Restock</span
+                >
+                <span>Needs settlement</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- 3-Column Middle Section -->
+          <div class="grid grid-cols-1 md:grid-cols-3 gap-5">
+            <div
+              class="bg-white p-6 rounded-[28px] border border-slate-200/80 shadow-2xs space-y-4"
+            >
+              <div class="flex justify-between items-center">
+                <h3 class="text-sm font-black text-slate-900">
+                  Spending Analytics
+                </h3>
+                <span
+                  class="text-[10px] font-bold text-forest-900 bg-forest-50 border border-forest-100/80 px-2.5 py-1 rounded-full"
+                  id="analytics-week-total"
+                >
+                  This Week: ₱0.00
+                </span>
+              </div>
+              <div
+                id="analytics-bars-container"
+                class="pt-5 flex items-end justify-between h-44 px-1 relative"
+              ></div>
+            </div>
+
+            <div
+              class="bg-white p-6 rounded-[28px] border border-slate-200/80 shadow-2xs flex flex-col justify-between space-y-4"
+            >
+              <div>
+                <span
+                  class="text-[11px] font-bold text-slate-400 uppercase tracking-wider block"
+                  >Priority Bill Reminder</span
+                >
+                <h3
+                  class="text-base font-black text-slate-900 mt-1"
+                  id="reminder-bill-title"
+                >
+                  No Pending Bills
+                </h3>
+                <p class="text-xs text-slate-500 mt-1" id="reminder-bill-due">
+                  All obligations are settled.
+                </p>
+              </div>
+              <div
+                class="p-4 bg-slate-50 rounded-2xl border border-slate-100 flex justify-between items-center"
+              >
+                <div>
+                  <span
+                    class="text-[10px] text-slate-400 uppercase font-bold block"
+                    >Statement Due</span
+                  >
+                  <span
+                    class="text-sm font-black text-slate-900"
+                    id="reminder-bill-amount"
+                    >₱0.00</span
+                  >
+                </div>
+                <span
+                  class="px-2.5 py-1 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800"
+                  id="reminder-bill-countdown"
+                  >All Clear</span
+                >
+              </div>
+              <button
+                id="reminder-settle-btn"
+                onclick="switchTab('bills')"
+                class="w-full py-3 bg-forest-900 hover:bg-forest-800 text-white font-bold text-xs rounded-full shadow-sm transition flex items-center justify-center gap-2"
+              >
+                <i data-lucide="calendar" class="w-4 h-4"></i>
+                <span>View Bills Tab</span>
+              </button>
+            </div>
+
+            <div
+              class="bg-white p-6 rounded-[28px] border border-slate-200/80 shadow-2xs flex flex-col justify-between space-y-4"
+            >
+              <div class="flex justify-between items-center">
+                <h3 class="text-sm font-black text-slate-900">
+                  Grocery Restock Radar
+                </h3>
+                <button
+                  onclick="openBundleModal()"
+                  class="text-xs font-bold text-forest-900 hover:underline"
+                >
+                  + New
+                </button>
+              </div>
+              <div
+                id="urgent-groceries-container"
+                class="space-y-3 divide-y divide-slate-100 max-h-48 overflow-y-auto"
+              ></div>
+              <button
+                onclick="switchTab('grocery')"
+                class="w-full py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs rounded-full transition text-center"
+              >
+                View All Groceries →
+              </button>
+            </div>
+          </div>
+
+          <!-- Bottom Row -->
+          <div class="grid grid-cols-1 lg:grid-cols-3 gap-5">
+            <div
+              class="lg:col-span-2 bg-white rounded-[28px] border border-slate-200/80 p-6 shadow-2xs space-y-4"
+            >
+              <div
+                class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2 border-b border-slate-100"
+              >
+                <div>
+                  <h3
+                    class="text-base font-black text-slate-900 flex items-center gap-2"
+                  >
+                    <i
+                      data-lucide="calendar-clock"
+                      class="w-4 h-4 text-forest-900"
+                    ></i>
+                    Incoming Due Dates for Recurring Bills
+                  </h3>
+                  <p class="text-xs text-slate-400">
+                    Statement due dates and cycle proximity.
+                  </p>
+                </div>
+                <button
+                  onclick="switchTab('bills')"
+                  class="text-xs font-bold text-forest-900 hover:underline"
+                >
+                  Manage Bills →
+                </button>
+              </div>
+              <div class="overflow-x-auto">
+                <table class="w-full text-left text-xs">
+                  <thead
+                    class="bg-slate-50 text-slate-400 font-bold uppercase text-[10px] tracking-wider border-b border-slate-100"
+                  >
+                    <tr>
+                      <th class="py-3 px-3">Bill Name</th>
+                      <th class="py-3 px-3">Frequency</th>
+                      <th class="py-3 px-3">Due Date</th>
+                      <th class="py-3 px-3">Statement</th>
+                      <th class="py-3 px-3">Countdown</th>
+                      <th class="py-3 px-3 text-right">Quick Action</th>
+                    </tr>
+                  </thead>
+                  <tbody
+                    id="incoming-bills-tbody"
+                    class="divide-y divide-slate-100 text-slate-700"
+                  ></tbody>
+                </table>
+              </div>
+            </div>
+
+            <div
+              class="bg-white p-6 rounded-[28px] border border-slate-200/80 shadow-2xs flex flex-col items-center justify-between text-center space-y-4"
+            >
+              <div class="w-full text-left">
+                <h3 class="text-sm font-black text-slate-900">
+                  Budget Pool Velocity
+                </h3>
+                <p class="text-xs text-slate-400">
+                  Overall monthly allocation burn rate
+                </p>
+              </div>
+              <div class="relative w-48 h-28 flex items-end justify-center">
+                <svg
+                  viewBox="0 0 100 55"
+                  class="w-full h-full overflow-visible"
+                >
+                  <path
+                    d="M 10 50 A 40 40 0 0 1 90 50"
+                    fill="none"
+                    stroke="#E2E8F0"
+                    stroke-width="12"
+                    stroke-linecap="round"
+                  />
+                  <path
+                    id="gauge-progress-arc"
+                    d="M 10 50 A 40 40 0 0 1 90 50"
+                    fill="none"
+                    stroke="#153e35"
+                    stroke-width="12"
+                    stroke-linecap="round"
+                    stroke-dasharray="125.6"
+                    stroke-dashoffset="125.6"
+                    class="transition-all duration-700"
+                  />
+                </svg>
+                <div class="absolute bottom-0 text-center">
+                  <span
+                    class="text-3xl font-black text-slate-900 tracking-tight"
+                    id="gauge-percentage-val"
+                    >0%</span
+                  >
+                  <span
+                    class="block text-[10px] font-bold text-slate-400 uppercase"
+                    >Pool Consumed</span
+                  >
+                </div>
+              </div>
+              <div
+                class="flex items-center gap-3 text-[11px] font-bold text-slate-600"
+              >
+                <span class="flex items-center gap-1.5"
+                  ><span class="w-2.5 h-2.5 rounded-full bg-forest-900"></span>
+                  Spent</span
+                >
+                <span class="flex items-center gap-1.5"
+                  ><span class="w-2.5 h-2.5 rounded-full bg-slate-300"></span>
+                  Surplus</span
+                >
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- TAB 2: GROCERY & RESTOCK -->
+        <section id="tab-grocery" class="tab-content space-y-5 hidden">
+          <div
+            class="flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+          >
+            <div>
+              <h2 class="text-2xl font-black text-slate-900 tracking-tight">
+                Grocery & Restock Engine
+              </h2>
+              <p class="text-xs text-slate-500 mt-0.5">
+                Track kitchen supplies, personal hygiene, and baby care runout
+                dates.
+              </p>
+            </div>
+            <button
+              onclick="openBundleModal()"
+              class="px-5 py-2.5 bg-forest-900 hover:bg-forest-800 text-white font-bold text-xs rounded-full shadow-sm flex items-center gap-1.5 transition active:scale-95 self-start sm:self-auto"
+            >
+              <i data-lucide="plus" class="w-4 h-4"></i>
+              <span>Restock Groceries (Bundle)</span>
+            </button>
+          </div>
+
+          <div
+            class="bg-white p-3 rounded-[26px] border border-slate-200/70 shadow-2xs flex flex-col md:flex-row gap-2.5 items-center justify-between"
+          >
+            <div class="relative w-full md:w-80">
+              <i
+                data-lucide="search"
+                class="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2"
+              ></i>
+              <input
+                type="text"
+                id="grocery-search"
+                oninput="handleGroceryFilterChange()"
+                placeholder="Search item, notes..."
+                class="w-full pl-9 pr-4 py-2 bg-slate-50/80 border border-slate-200/80 rounded-full text-xs font-medium focus:ring-2 focus:ring-forest-900 focus:outline-none"
+              />
+            </div>
+
+            <div
+              class="flex flex-wrap items-center gap-2 w-full md:w-auto justify-between md:justify-end"
+            >
+              <select
+                id="grocery-cat-filter"
+                onchange="handleGroceryFilterChange()"
+                class="text-xs bg-white border border-slate-200/80 rounded-full px-3.5 py-2 font-medium text-slate-600 focus:outline-none"
+              >
+                <option value="all">All Categories</option>
+                <option value="Personal Hygiene Kits">
+                  Personal Hygiene Kits
+                </option>
+                <option value="Cooking Kit & Spices">
+                  Cooking Kit & Spices
+                </option>
+                <option value="Pantry Staples">Pantry Staples</option>
+                <option value="Snacks & Confectionery">
+                  Snacks & Confectionery
+                </option>
+                <option value="Baby & Child Care">Baby & Child Care</option>
+                <option value="Fresh & Chilled">Fresh & Chilled</option>
+                <option value="Cleaning & Laundry">Cleaning & Laundry</option>
+                <option value="Others">Others</option>
+              </select>
+
+              <select
+                id="grocery-sort-filter"
+                onchange="handleGroceryFilterChange()"
+                class="text-xs bg-white border border-slate-200/80 rounded-full px-3.5 py-2 font-medium text-slate-600 focus:outline-none"
+              >
+                <option value="days-asc">Most Urgent</option>
+                <option value="days-desc">Most Stocked</option>
+                <option value="name-asc">Name (A – Z)</option>
+                <option value="name-desc">Name (Z – A)</option>
+                <option value="depletion-asc">Depletion Date</option>
+              </select>
+
+              <div
+                class="flex items-center bg-slate-100 p-1 rounded-full border border-slate-200/60"
+              >
+                <button
+                  onclick="setGroceryView('card')"
+                  id="grocery-view-card-btn"
+                  class="p-1.5 rounded-full bg-white shadow-2xs text-forest-900 transition"
+                  title="Card View"
+                >
+                  <i data-lucide="layout-grid" class="w-3.5 h-3.5"></i>
+                </button>
+                <button
+                  onclick="setGroceryView('list')"
+                  id="grocery-view-list-btn"
+                  class="p-1.5 rounded-full text-slate-400 hover:text-slate-800 transition"
+                  title="List View"
+                >
+                  <i data-lucide="list" class="w-3.5 h-3.5"></i>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div id="grocery-display-container"></div>
+        </section>
+
+        <!-- TAB 3: RECURRING BILLS -->
+        <section id="tab-bills" class="tab-content space-y-5 hidden">
+          <div
+            class="flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+          >
+            <div>
+              <h2 class="text-2xl font-black text-slate-900">
+                Recurring Bills & Obligations
+              </h2>
+              <p class="text-xs text-slate-500">
+                Tracks daily, weekly, monthly, and yearly cycles with automatic
+                reset safety locks.
+              </p>
+            </div>
+            <button
+              onclick="openAddBillModal()"
+              class="px-5 py-2.5 bg-forest-900 hover:bg-forest-800 text-white font-bold text-xs rounded-full shadow-sm flex items-center gap-1.5 transition active:scale-95"
+            >
+              <i data-lucide="plus-circle" class="w-4 h-4"></i>
+              <span>Add New Bill</span>
+            </button>
+          </div>
+
+          <div
+            class="bg-white p-3.5 rounded-[24px] border border-slate-200/80 shadow-2xs flex flex-col md:flex-row gap-3 items-center justify-between"
+          >
+            <div class="relative w-full md:w-72">
+              <i
+                data-lucide="search"
+                class="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2"
+              ></i>
+              <input
+                type="text"
+                id="bill-search"
+                oninput="handleBillFilterChange()"
+                placeholder="Search bill name..."
+                class="w-full pl-9 pr-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs focus:ring-2 focus:ring-forest-900 focus:outline-none"
+              />
+            </div>
+
+            <div
+              class="flex flex-wrap items-center gap-2 w-full md:w-auto justify-between md:justify-end"
+            >
+              <select
+                id="bill-status-filter"
+                onchange="handleBillFilterChange()"
+                class="text-xs bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-2 font-medium"
+              >
+                <option value="all">All Statuses</option>
+                <option value="Pending">Pending</option>
+                <option value="Paid">Paid</option>
+                <option value="Auto">Automatic</option>
+              </select>
+
+              <select
+                id="bill-freq-filter"
+                onchange="handleBillFilterChange()"
+                class="text-xs bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-2 font-medium"
+              >
+                <option value="all">All Frequencies</option>
+                <option value="Monthly">Monthly</option>
+                <option value="Weekly">Weekly</option>
+                <option value="Yearly">Yearly</option>
+                <option value="Daily">Daily</option>
+              </select>
+
+              <select
+                id="bill-sort-filter"
+                onchange="handleBillFilterChange()"
+                class="text-xs bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-2 font-medium"
+              >
+                <option value="due-asc">Due Date (Soonest)</option>
+                <option value="name-asc">Name (A – Z)</option>
+                <option value="name-desc">Name (Z – A)</option>
+                <option value="amount-desc">Amount (Highest First)</option>
+                <option value="amount-asc">Amount (Lowest First)</option>
+              </select>
+
+              <div
+                class="flex items-center bg-slate-100 p-1 rounded-xl border border-slate-200"
+              >
+                <button
+                  onclick="setBillView('card')"
+                  id="bill-view-card-btn"
+                  class="p-1.5 rounded-lg bg-white shadow-2xs text-forest-900"
+                  title="Card View"
+                >
+                  <i data-lucide="layout-grid" class="w-3.5 h-3.5"></i>
+                </button>
+                <button
+                  onclick="setBillView('list')"
+                  id="bill-view-list-btn"
+                  class="p-1.5 rounded-lg text-slate-500 hover:text-slate-900"
+                  title="List View"
+                >
+                  <i data-lucide="list" class="w-3.5 h-3.5"></i>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div id="bills-display-container"></div>
+        </section>
+
+        <!-- TAB 4: DAILY EXPENSE LOG -->
+        <section id="tab-expenses" class="tab-content space-y-5 hidden">
+          <div
+            class="flex flex-col sm:flex-row sm:items-center justify-between gap-2"
+          >
+            <div>
+              <h2 class="text-2xl font-black text-slate-900">
+                Daily Expense Log
+              </h2>
+              <p class="text-xs text-slate-500">
+                Autonomous ledger. Solely recorded via Grocery Restock Bundles
+                and Settled Recurring Bills.
+              </p>
+            </div>
+            <span
+              class="text-[11px] font-bold text-slate-500 bg-white border border-slate-200 px-3 py-1.5 rounded-full flex items-center gap-1.5 self-start sm:self-auto shadow-2xs"
+            >
+              <i
+                data-lucide="shield-check"
+                class="w-3.5 h-3.5 text-mint-500"
+              ></i>
+              Direct Tab Triggers Only
+            </span>
+          </div>
+
+          <div
+            class="bg-white rounded-[28px] border border-slate-200/80 overflow-hidden shadow-2xs"
+          >
+            <div
+              class="p-4 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-slate-50/50"
+            >
+              <div class="flex items-center gap-2">
+                <span class="text-xs font-bold text-slate-700"
+                  >Filter Ledger:</span
+                >
+                <select
+                  id="expense-cat-filter"
+                  onchange="renderExpenses()"
+                  class="text-xs bg-white border border-slate-200 rounded-xl px-3 py-1.5 font-medium"
+                >
+                  <option value="all">All Triggered Categories</option>
+                  <option value="Groceries">Groceries Only</option>
+                  <option value="Utilities & Bills">
+                    Utilities & Bills Only
+                  </option>
+                </select>
+              </div>
+              <div
+                class="text-xs text-slate-500 font-medium"
+                id="expense-count-summary"
+              >
+                Showing 0 recorded transactions
+              </div>
+            </div>
+
+            <div class="overflow-x-auto">
+              <table class="w-full text-left text-xs">
+                <thead
+                  class="bg-slate-50 text-slate-400 font-bold uppercase text-[10px] tracking-wider border-b border-slate-200"
+                >
+                  <tr>
+                    <th class="py-3.5 px-4">Date</th>
+                    <th class="py-3.5 px-4">Category</th>
+                    <th class="py-3.5 px-4">Description / Bundle Title</th>
+                    <th class="py-3.5 px-4">Payment Method</th>
+                    <th class="py-3.5 px-4 text-right">Total Incurred (₱)</th>
+                    <th class="py-3.5 px-4 text-center">Breakdown</th>
+                  </tr>
+                </thead>
+                <tbody
+                  id="expense-table-body"
+                  class="divide-y divide-slate-100 text-slate-700"
+                ></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+
+    <!-- MOBILE BOTTOM DOCK -->
+    <nav
+      class="md:hidden fixed bottom-0 left-0 right-0 bg-white/95 backdrop-blur-md border-t border-slate-200 px-2 py-2 flex justify-around items-center z-40 shadow-lg"
+    >
+      <button
+        onclick="switchTab('dashboard')"
+        class="mobile-nav-btn flex flex-col items-center text-forest-900 transition p-1"
+        data-tab="dashboard"
+      >
+        <i data-lucide="layout-grid" class="w-5 h-5"></i>
+        <span class="text-[9px] font-extrabold mt-1">Overview</span>
+      </button>
+      <button
+        onclick="switchTab('grocery')"
+        class="mobile-nav-btn flex flex-col items-center text-slate-400 transition p-1"
+        data-tab="grocery"
+      >
+        <i data-lucide="shopping-bag" class="w-5 h-5"></i>
+        <span class="text-[9px] font-extrabold mt-1">Grocery</span>
+      </button>
+      <button
+        onclick="switchTab('bills')"
+        class="mobile-nav-btn flex flex-col items-center text-slate-400 transition p-1"
+        data-tab="bills"
+      >
+        <i data-lucide="calendar" class="w-5 h-5"></i>
+        <span class="text-[9px] font-extrabold mt-1">Bills</span>
+      </button>
+      <button
+        onclick="switchTab('expenses')"
+        class="mobile-nav-btn flex flex-col items-center text-slate-400 transition p-1"
+        data-tab="expenses"
+      >
+        <i data-lucide="file-text" class="w-5 h-5"></i>
+        <span class="text-[9px] font-extrabold mt-1">Ledger</span>
+      </button>
+    </nav>
+
+    <!-- MULTI-STEP GROCERY RESTOCK WIZARD (Z-50) -->
+    <div
+      id="bundle-modal"
+      class="fixed inset-0 bg-slate-950/60 backdrop-blur-xs z-50 flex items-center justify-center p-3 md:p-5 hidden"
+    >
+      <div
+        class="bg-white rounded-[32px] max-w-3xl w-full shadow-2xl border border-slate-100 max-h-[92vh] flex flex-col md:flex-row overflow-hidden animate-in fade-in zoom-in duration-150"
+      >
+        <div
+          class="w-full md:w-64 bg-slate-50/90 p-6 border-b md:border-b-0 md:border-r border-slate-200/70 flex flex-col justify-between shrink-0"
+        >
+          <div>
+            <div class="flex items-center gap-2 mb-6">
+              <span
+                class="w-7 h-7 rounded-xl bg-forest-900 text-white flex items-center justify-center text-xs font-bold"
+              >
+                <i data-lucide="package-plus" class="w-4 h-4"></i>
+              </span>
+              <span class="font-extrabold text-sm text-slate-900"
+                >Restock Flow</span
+              >
+            </div>
+
+            <div class="space-y-6 text-xs">
+              <div
+                class="flex items-center gap-3 cursor-pointer"
+                onclick="setGroceryStep(1)"
+              >
+                <span
+                  id="step-badge-1"
+                  class="w-6 h-6 rounded-full bg-forest-900 text-white flex items-center justify-center font-bold text-[11px] shadow-sm"
+                  >1</span
+                >
+                <div>
+                  <p class="font-bold text-slate-900 leading-none">Haul Info</p>
+                  <span class="text-[10px] text-slate-400">Date & Payment</span>
+                </div>
+              </div>
+
+              <div
+                class="flex items-center gap-3 cursor-pointer"
+                onclick="setGroceryStep(2)"
+              >
+                <span
+                  id="step-badge-2"
+                  class="w-6 h-6 rounded-full bg-slate-200 text-slate-500 flex items-center justify-center font-bold text-[11px]"
+                  >2</span
+                >
+                <div>
+                  <p class="font-bold text-slate-700 leading-none">
+                    Items Entry
+                  </p>
+                  <span class="text-[10px] text-slate-400"
+                    >Products & Depletion</span
+                  >
+                </div>
+              </div>
+
+              <div
+                class="flex items-center gap-3 cursor-pointer"
+                onclick="setGroceryStep(3)"
+              >
+                <span
+                  id="step-badge-3"
+                  class="w-6 h-6 rounded-full bg-slate-200 text-slate-500 flex items-center justify-center font-bold text-[11px]"
+                  >3</span
+                >
+                <div>
+                  <p class="font-bold text-slate-700 leading-none">
+                    Review & Submit
+                  </p>
+                  <span class="text-[10px] text-slate-400"
+                    >Preview Breakdown</span
+                  >
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="pt-6 border-t border-slate-200/60 mt-4 md:mt-0">
+            <span
+              class="text-[10px] font-bold text-slate-400 uppercase tracking-wider block"
+              >Bundle Total</span
+            >
+            <p
+              class="text-xl font-black text-forest-900 mt-0.5"
+              id="bundle-total-display"
+            >
+              ₱0.00
+            </p>
+            <span
+              class="text-[10px] text-slate-400 font-semibold"
+              id="bundle-item-counter"
+              >0 items entered</span
+            >
+          </div>
+        </div>
+
+        <div
+          class="flex-1 flex flex-col justify-between bg-white overflow-hidden"
+        >
+          <div
+            class="px-6 py-4 border-b border-slate-100 flex justify-between items-center"
+          >
+            <div>
+              <h3
+                class="text-base font-black text-slate-900"
+                id="step-heading-title"
+              >
+                Step 1: Haul Information
+              </h3>
+              <p class="text-xs text-slate-400" id="step-heading-desc">
+                Specify bundle title and payment method.
+              </p>
+            </div>
+            <button
+              onclick="closeModal('bundle-modal')"
+              class="text-slate-400 hover:text-slate-700 p-1.5 rounded-full hover:bg-slate-100 transition"
+            >
+              <i data-lucide="x" class="w-5 h-5"></i>
+            </button>
+          </div>
+
+          <div class="p-6 flex-1 overflow-y-auto" id="bundle-step-container">
+            <div id="step-content-1" class="space-y-4">
+              <div>
+                <label class="block text-xs font-bold text-slate-700 mb-1.5"
+                  >Bundle Trip Title</label
+                >
+                <input
+                  type="text"
+                  id="bundle-trip-title"
+                  value="Market & Supermarket Run"
+                  class="w-full px-4 py-3 bg-slate-50/80 border border-slate-200/90 rounded-2xl text-sm font-semibold text-slate-800 focus:ring-2 focus:ring-forest-900 focus:bg-white focus:outline-none transition"
+                />
+              </div>
+
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                <div>
+                  <label class="block text-xs font-bold text-slate-700 mb-1.5"
+                    >Purchase Date</label
+                  >
+                  <input
+                    type="date"
+                    id="bundle-restock-date"
+                    class="w-full px-4 py-3 bg-slate-100 border border-slate-200/90 rounded-2xl text-sm font-bold text-slate-600 cursor-not-allowed"
+                    readonly
+                  />
+                </div>
+
+                <div>
+                  <label class="block text-xs font-bold text-slate-700 mb-1.5"
+                    >Payment Method</label
+                  >
+                  <select
+                    id="bundle-payment-method"
+                    class="w-full px-4 py-3 bg-slate-50/80 border border-slate-200/90 rounded-2xl text-sm font-bold text-forest-900 focus:ring-2 focus:ring-forest-900 focus:bg-white focus:outline-none transition"
+                  >
+                    <option value="GCash" selected>GCash</option>
+                    <option value="Cash">Cash</option>
+                    <option value="Online Banking">Online Banking</option>
+                    <option value="Maya">Maya</option>
+                  </select>
+                </div>
+              </div>
+            </div>
+
+            <div id="step-content-2" class="space-y-4 hidden">
+              <div id="bundle-items-rows-container" class="space-y-3.5"></div>
+              <button
+                type="button"
+                onclick="addBundleRow()"
+                class="w-full py-3.5 border-2 border-dashed border-slate-200 hover:border-forest-900 hover:bg-forest-50/20 text-forest-900 font-bold rounded-2xl text-xs flex items-center justify-center gap-1.5 transition"
+              >
+                <i data-lucide="plus-circle" class="w-4 h-4"></i>
+                <span>Add Another Item</span>
+              </button>
+            </div>
+
+            <div id="step-content-3" class="space-y-4 hidden">
+              <div
+                class="rounded-2xl border border-slate-200/80 overflow-hidden shadow-2xs"
+              >
+                <table class="w-full text-left text-xs">
+                  <thead
+                    class="bg-slate-50 text-slate-400 font-bold uppercase text-[10px] tracking-wider border-b border-slate-100"
+                  >
+                    <tr>
+                      <th class="py-3 px-3.5">Item Name</th>
+                      <th class="py-3 px-3.5">Category</th>
+                      <th class="py-3 px-3.5">Depletion Date</th>
+                      <th class="py-3 px-3.5 text-right">Price</th>
+                    </tr>
+                  </thead>
+                  <tbody
+                    id="bundle-preview-table-body"
+                    class="divide-y divide-slate-100"
+                  ></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+
+          <div
+            class="px-6 py-3.5 border-t border-slate-100 bg-slate-50/50 flex items-center justify-between"
+          >
+            <button
+              type="button"
+              id="bundle-btn-back"
+              onclick="navigateGroceryStep(-1)"
+              class="px-5 py-2 text-slate-600 font-bold text-xs hover:text-slate-900 transition flex items-center gap-1 opacity-0 pointer-events-none"
+            >
+              <i data-lucide="chevron-left" class="w-4 h-4"></i>
+              <span>Back</span>
+            </button>
+
+            <div class="flex items-center gap-2">
+              <button
+                type="button"
+                onclick="closeModal('bundle-modal')"
+                class="px-4 py-2 text-slate-500 font-bold text-xs hover:text-slate-800 transition"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                id="bundle-btn-next"
+                onclick="navigateGroceryStep(1)"
+                class="px-6 py-2 bg-forest-900 hover:bg-forest-800 text-white font-bold text-xs rounded-full shadow-sm transition flex items-center gap-1.5"
+              >
+                <span>Next</span>
+                <i data-lucide="chevron-right" class="w-4 h-4"></i>
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- MULTI-STEP RECURRING BILL WIZARD (Z-50) -->
+    <div
+      id="bill-modal"
+      class="fixed inset-0 bg-slate-950/60 backdrop-blur-xs z-50 flex items-center justify-center p-3 md:p-5 hidden"
+    >
+      <div
+        class="bg-white rounded-[32px] max-w-3xl w-full shadow-2xl border border-slate-100 max-h-[92vh] flex flex-col md:flex-row overflow-hidden animate-in fade-in zoom-in duration-150"
+      >
+        <div
+          class="w-full md:w-64 bg-slate-50/90 p-6 border-b md:border-b-0 md:border-r border-slate-200/70 flex flex-col justify-between shrink-0"
+        >
+          <div>
+            <div class="flex items-center gap-2 mb-6">
+              <span
+                class="w-7 h-7 rounded-xl bg-forest-900 text-white flex items-center justify-center text-xs font-bold"
+              >
+                <i data-lucide="calendar-plus" class="w-4 h-4"></i>
+              </span>
+              <span
+                id="bill-modal-title"
+                class="font-extrabold text-sm text-slate-900"
+                >Add Recurring Bill</span
+              >
+            </div>
+
+            <div class="space-y-6 text-xs">
+              <div
+                class="flex items-center gap-3 cursor-pointer"
+                onclick="setBillStep(1)"
+              >
+                <span
+                  id="bill-step-badge-1"
+                  class="w-6 h-6 rounded-full bg-forest-900 text-white flex items-center justify-center font-bold text-[11px] shadow-sm"
+                  >1</span
+                >
+                <div>
+                  <p class="font-bold text-slate-900 leading-none">
+                    Bill Identity
+                  </p>
+                  <span class="text-[10px] text-slate-400">Name & Cadence</span>
+                </div>
+              </div>
+
+              <div
+                class="flex items-center gap-3 cursor-pointer"
+                onclick="setBillStep(2)"
+              >
+                <span
+                  id="bill-step-badge-2"
+                  class="w-6 h-6 rounded-full bg-slate-200 text-slate-500 flex items-center justify-center font-bold text-[11px]"
+                  >2</span
+                >
+                <div>
+                  <p class="font-bold text-slate-700 leading-none">
+                    Schedule & Budget
+                  </p>
+                  <span class="text-[10px] text-slate-400"
+                    >Amounts & Due Dates</span
+                  >
+                </div>
+              </div>
+
+              <div
+                class="flex items-center gap-3 cursor-pointer"
+                onclick="setBillStep(3)"
+              >
+                <span
+                  id="bill-step-badge-3"
+                  class="w-6 h-6 rounded-full bg-slate-200 text-slate-500 flex items-center justify-center font-bold text-[11px]"
+                  >3</span
+                >
+                <div>
+                  <p class="font-bold text-slate-700 leading-none">
+                    Review & Finalize
+                  </p>
+                  <span class="text-[10px] text-slate-400"
+                    >Summary Verification</span
+                  >
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="pt-6 border-t border-slate-200/60 mt-4 md:mt-0">
+            <span
+              class="text-[10px] font-bold text-slate-400 uppercase tracking-wider block"
+              >Budgeted Baseline</span
+            >
+            <p
+              class="text-xl font-black text-forest-900 mt-0.5"
+              id="bill-sidebar-budget"
+            >
+              ₱0.00
+            </p>
+            <span
+              class="text-[10px] text-slate-400 font-semibold"
+              id="bill-sidebar-freq"
+              >Monthly schedule</span
+            >
+          </div>
+        </div>
+
+        <div
+          class="flex-1 flex flex-col justify-between bg-white overflow-hidden"
+        >
+          <div
+            class="px-6 py-4 border-b border-slate-100 flex justify-between items-center"
+          >
+            <div>
+              <h3
+                class="text-base font-black text-slate-900"
+                id="bill-step-heading-title"
+              >
+                Step 1: Bill Identity
+              </h3>
+              <p class="text-xs text-slate-400" id="bill-step-heading-desc">
+                Enter obligation name and recurring cadence.
+              </p>
+            </div>
+            <button
+              onclick="closeModal('bill-modal')"
+              class="text-slate-400 hover:text-slate-700 p-1.5 rounded-full hover:bg-slate-100 transition"
+            >
+              <i data-lucide="x" class="w-5 h-5"></i>
+            </button>
+          </div>
+
+          <div class="p-6 flex-1 overflow-y-auto" id="bill-step-container">
+            <input type="hidden" id="bf-id" value="" />
+
+            <div id="bill-step-content-1" class="space-y-4">
+              <div>
+                <label class="block text-xs font-bold text-slate-700 mb-1.5"
+                  >Bill Name *</label
+                >
+                <input
+                  type="text"
+                  id="bf-name"
+                  required
+                  placeholder="e.g. Fiber Internet, Electricity Co-op"
+                  class="w-full px-4 py-3 bg-slate-50/80 border border-slate-200/90 rounded-2xl text-sm font-semibold text-slate-800 focus:ring-2 focus:ring-forest-900 focus:bg-white focus:outline-none transition"
+                />
+              </div>
+
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                <div>
+                  <label class="block text-xs font-bold text-slate-700 mb-1.5"
+                    >Frequency *</label
+                  >
+                  <select
+                    id="bf-frequency"
+                    onchange="handleBillFrequencyChange()"
+                    class="w-full px-4 py-3 bg-slate-50/80 border border-slate-200/90 rounded-2xl text-sm font-bold text-forest-900 focus:ring-2 focus:ring-forest-900 focus:bg-white focus:outline-none transition"
+                  >
+                    <option value="Monthly" selected>Monthly</option>
+                    <option value="Weekly">Weekly</option>
+                    <option value="Yearly">Yearly</option>
+                    <option value="Daily">Daily</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label class="block text-xs font-bold text-slate-700 mb-1.5"
+                    >Payment Method</label
+                  >
+                  <select
+                    id="bf-method"
+                    class="w-full px-4 py-3 bg-slate-50/80 border border-slate-200/90 rounded-2xl text-sm font-bold text-slate-800 focus:ring-2 focus:ring-forest-900 focus:bg-white focus:outline-none transition"
+                  >
+                    <option value="Online Banking">Online Banking</option>
+                    <option value="GCash">GCash</option>
+                    <option value="Cash">Cash</option>
+                    <option value="Auto-Debit">Auto-Debit</option>
+                  </select>
+                </div>
+              </div>
+            </div>
+
+            <div id="bill-step-content-2" class="space-y-4 hidden">
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                <div>
+                  <label class="block text-xs font-bold text-slate-700 mb-1.5"
+                    >Budgeted Amount (₱) *</label
+                  >
+                  <input
+                    type="number"
+                    step="0.01"
+                    id="bf-budgeted"
+                    oninput="updateBillSidebar()"
+                    required
+                    placeholder="0.00"
+                    class="w-full px-4 py-3 bg-slate-50/80 border border-slate-200/90 rounded-2xl text-sm font-bold text-slate-900 focus:ring-2 focus:ring-forest-900 focus:bg-white focus:outline-none transition"
+                  />
+                </div>
+                <div>
+                  <label class="block text-xs font-bold text-slate-700 mb-1.5"
+                    >Statement Amount (₱)</label
+                  >
+                  <input
+                    type="number"
+                    step="0.01"
+                    id="bf-actual"
+                    placeholder="Optional until invoice arrives"
+                    class="w-full px-4 py-3 bg-slate-50/80 border border-slate-200/90 rounded-2xl text-sm font-semibold text-slate-800 focus:ring-2 focus:ring-forest-900 focus:bg-white focus:outline-none transition"
+                  />
+                </div>
+              </div>
+
+              <div
+                id="bf-dates-container"
+                class="grid grid-cols-1 sm:grid-cols-2 gap-3.5"
+              >
+                <div>
+                  <label class="block text-xs font-bold text-slate-700 mb-1.5"
+                    >Starting Date *</label
+                  >
+                  <input
+                    type="date"
+                    id="bf-startdate"
+                    class="w-full px-4 py-3 bg-slate-50/80 border border-slate-200/90 rounded-2xl text-sm font-semibold text-slate-800 focus:ring-2 focus:ring-forest-900 focus:bg-white focus:outline-none transition"
+                  />
+                </div>
+                <div>
+                  <label class="block text-xs font-bold text-slate-700 mb-1.5"
+                    >Due Date *</label
+                  >
+                  <input
+                    type="date"
+                    id="bf-duedate"
+                    class="w-full px-4 py-3 bg-slate-50/80 border border-slate-200/90 rounded-2xl text-sm font-semibold text-slate-800 focus:ring-2 focus:ring-forest-900 focus:bg-white focus:outline-none transition"
+                  />
+                </div>
+              </div>
+
+              <div id="bf-status-container">
+                <label class="block text-xs font-bold text-slate-700 mb-1.5"
+                  >Initial Payment Status</label
+                >
+                <select
+                  id="bf-status"
+                  class="w-full px-4 py-3 bg-slate-50/80 border border-slate-200/90 rounded-2xl text-sm font-bold text-slate-800 focus:ring-2 focus:ring-forest-900 focus:bg-white focus:outline-none transition"
+                >
+                  <option value="Pending" selected>Pending</option>
+                  <option value="Paid">Paid</option>
+                </select>
+              </div>
+
+              <div
+                id="bf-daily-notice"
+                class="p-4 bg-forest-50/70 border border-forest-200/80 rounded-2xl text-xs text-forest-900 leading-relaxed hidden"
+              >
+                <span class="font-black block mb-0.5"
+                  >Automated Daily Cycle</span
+                >
+                <span
+                  >This obligation repeats every day at 12:00 AM midnight. No
+                  calendar due date is required.</span
+                >
+              </div>
+            </div>
+
+            <div id="bill-step-content-3" class="space-y-4 hidden">
+              <div
+                class="rounded-2xl border border-slate-200/80 overflow-hidden shadow-2xs"
+              >
+                <table class="w-full text-left text-xs">
+                  <tbody
+                    class="divide-y divide-slate-100"
+                    id="bill-preview-table-body"
+                  ></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+
+          <div
+            class="px-6 py-3.5 border-t border-slate-100 bg-slate-50/50 flex items-center justify-between"
+          >
+            <button
+              type="button"
+              id="bill-btn-back"
+              onclick="navigateBillStep(-1)"
+              class="px-5 py-2 text-slate-600 font-bold text-xs hover:text-slate-900 transition flex items-center gap-1 opacity-0 pointer-events-none"
+            >
+              <i data-lucide="chevron-left" class="w-4 h-4"></i>
+              <span>Back</span>
+            </button>
+
+            <div class="flex items-center gap-2">
+              <button
+                type="button"
+                onclick="closeModal('bill-modal')"
+                class="px-4 py-2 text-slate-500 font-bold text-xs hover:text-slate-800 transition"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                id="bill-btn-next"
+                onclick="navigateBillStep(1)"
+                class="px-6 py-2 bg-forest-900 hover:bg-forest-800 text-white font-bold text-xs rounded-full shadow-sm transition flex items-center gap-1.5"
+              >
+                <span>Next</span>
+                <i data-lucide="chevron-right" class="w-4 h-4"></i>
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- MODAL: EDIT GROCERY ITEM -->
+    <div
+      id="edit-grocery-modal"
+      class="fixed inset-0 bg-slate-950/60 backdrop-blur-xs z-50 flex items-center justify-center p-3 md:p-5 hidden"
+    >
+      <div
+        class="bg-white rounded-[32px] max-w-md w-full p-6 shadow-2xl border border-slate-100 space-y-4"
+      >
+        <div
+          class="flex justify-between items-start border-b border-slate-100 pb-3"
+        >
+          <div>
+            <span
+              class="text-[10px] font-black uppercase text-forest-700 tracking-wider"
+              >Modify Inventory</span
+            >
+            <h3 class="text-lg font-black text-slate-900" id="eg-title">
+              Edit Grocery Item
+            </h3>
+          </div>
+          <button
+            onclick="closeModal('edit-grocery-modal')"
+            class="text-slate-400 hover:text-slate-700 p-1.5 rounded-xl hover:bg-slate-100 transition"
+          >
+            <i data-lucide="x" class="w-5 h-5"></i>
+          </button>
+        </div>
+
+        <form
+          id="edit-grocery-form"
+          onsubmit="handleSaveGroceryEdit(event)"
+          class="space-y-4"
+        >
+          <input type="hidden" id="eg-id" />
+
+          <div>
+            <label class="block text-xs font-bold text-slate-400 mb-1.5"
+              >Item Name (Read Only)</label
+            >
+            <input
+              type="text"
+              id="eg-name"
+              disabled
+              class="w-full px-4 py-3 bg-slate-100 border border-slate-200/90 rounded-2xl text-sm font-bold text-slate-600 cursor-not-allowed"
+            />
+          </div>
+
+          <div class="grid grid-cols-2 gap-3">
+            <div>
+              <label class="block text-xs font-bold text-slate-700 mb-1.5"
+                >Est. Depletion Date *</label
+              >
+              <input
+                type="date"
+                id="eg-depletion"
+                required
+                class="w-full px-4 py-3 bg-slate-50/80 border border-slate-200/90 rounded-2xl text-sm font-semibold text-slate-800 focus:ring-2 focus:ring-forest-900 focus:outline-none"
+              />
+            </div>
+            <div>
+              <label class="block text-xs font-bold text-slate-700 mb-1.5"
+                >Est. Replacement (₱) *</label
+              >
+              <input
+                type="number"
+                step="0.01"
+                id="eg-cost"
+                required
+                class="w-full px-4 py-3 bg-slate-50/80 border border-slate-200/90 rounded-2xl text-sm font-bold text-slate-900 focus:ring-2 focus:ring-forest-900 focus:outline-none"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label class="block text-xs font-bold text-slate-700 mb-1.5"
+              >Description / Notes</label
+            >
+            <textarea
+              id="eg-notes"
+              rows="3"
+              class="w-full px-4 py-3 bg-slate-50/80 border border-slate-200/90 rounded-2xl text-sm font-medium focus:ring-2 focus:ring-forest-900 focus:outline-none"
+              placeholder="Brand, volume, specification..."
+            ></textarea>
+          </div>
+
+          <div class="pt-2 flex gap-2">
+            <button
+              type="button"
+              onclick="closeModal('edit-grocery-modal')"
+              class="flex-1 py-2.5 bg-slate-100 text-slate-700 font-bold rounded-full hover:bg-slate-200 transition text-xs"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              class="flex-1 py-2.5 bg-forest-900 hover:bg-forest-800 text-white font-black rounded-full shadow transition text-xs"
+            >
+              Save Changes
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    <!-- JAVASCRIPT SYSTEM ENGINE -->
+    <script>
+      var currentBillView = "card";
+      var currentGroceryView = "card";
+      var groceryStep = 1;
+      var billStep = 1;
+      var bundleCounter = 0;
+
+      const STORAGE_KEY = "homeops_tracker_state_prod_v1";
+
+      function getTodayString() {
+        return new Date().toISOString().split("T")[0];
+      }
+      function getFutureDate(dAhead) {
+        const d = new Date();
+        d.setDate(d.getDate() + dAhead);
+        return d.toISOString().split("T")[0];
+      }
+      function getPastDate(dAgo) {
+        const d = new Date();
+        d.setDate(d.getDate() - dAgo);
+        return d.toISOString().split("T")[0];
+      }
+
+      // Zero-state clean initialization
+      const defaultInitialState = {
+        monthlyPool: 40000,
+        groceries: [],
+        bills: [],
+        expenses: [],
+      };
+
+      let appState =
+        JSON.parse(localStorage.getItem(STORAGE_KEY)) || defaultInitialState;
+
+      function saveState() {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(appState));
+        renderAll();
+      }
+
+      function formatPHP(val) {
+        return (
+          "₱" +
+          Number(val || 0).toLocaleString("en-US", {
+            minimumFractionDigits: 2,
+            maximumFractionDigits: 2,
+          })
+        );
+      }
+
+      function renderWeeklyAnalytics() {
+        const container = document.getElementById("analytics-bars-container");
+        if (!container) return;
+
+        const now = new Date();
+        const currentDayIdx = now.getDay();
+
+        const sunday = new Date(now);
+        sunday.setDate(now.getDate() - currentDayIdx);
+        sunday.setHours(0, 0, 0, 0);
+
+        const dayLabels = ["S", "M", "T", "W", "T", "F", "S"];
+        const dayFullNames = [
+          "Sunday",
+          "Monday",
+          "Tuesday",
+          "Wednesday",
+          "Thursday",
+          "Friday",
+          "Saturday",
+        ];
+
+        const weekData = [];
+        let totalWeekSpend = 0;
+        let maxDaySpend = 0;
+        let peakDayIdx = -1;
+
+        for (let i = 0; i < 7; i++) {
+          const d = new Date(sunday);
+          d.setDate(sunday.getDate() + i);
+          const dateStr = d.toISOString().split("T")[0];
+
+          const daySpend = (appState.expenses || [])
+            .filter((e) => e.date === dateStr)
+            .reduce((sum, e) => sum + Number(e.amount || 0), 0);
+
+          totalWeekSpend += daySpend;
+          if (daySpend > maxDaySpend) {
+            maxDaySpend = daySpend;
+            peakDayIdx = i;
+          }
+
+          weekData.push({
+            dayIndex: i,
+            label: dayLabels[i],
+            fullName: dayFullNames[i],
+            dateStr: dateStr,
+            amount: daySpend,
+            isFuture: i > currentDayIdx,
+            isToday: i === currentDayIdx,
+          });
+        }
+
+        const weekTotalBadge = document.getElementById("analytics-week-total");
+        if (weekTotalBadge) {
+          weekTotalBadge.innerText =
+            totalWeekSpend > 0
+              ? `This Week: ${formatPHP(totalWeekSpend)}`
+              : "This Week: ₱0.00";
+        }
+
+        let peakPct = 0;
+        if (totalWeekSpend > 0 && maxDaySpend > 0) {
+          peakPct = Math.round((maxDaySpend / totalWeekSpend) * 100);
+        }
+
+        let html = "";
+
+        if (peakDayIdx !== -1 && maxDaySpend > 0) {
+          const leftPercent = (peakDayIdx * (100 / 7) + 100 / 14).toFixed(1);
+          html += `
+          <div class="absolute top-0 bg-forest-900 text-white text-[9px] font-black px-2 py-0.5 rounded-full shadow-md transition-all duration-300 pointer-events-none" style="left: ${leftPercent}%; transform: translateX(-50%);">
+            ${peakPct}%
+          </div>
+        `;
+        }
+
+        weekData.forEach((day) => {
+          let barClass = "";
+          let barHeightStyle = "";
+          const tooltip = `${day.fullName} (${day.dateStr}): ${formatPHP(day.amount)}`;
+
+          if (day.isFuture && day.amount === 0) {
+            barClass = "w-7 h-1 rounded-full bg-slate-200/40 opacity-30";
+            barHeightStyle = "height: 6px;";
+          } else if (day.amount === 0) {
+            barClass =
+              "w-7 rounded-full striped-capsule opacity-80 transition-all duration-300";
+            barHeightStyle = "height: 52px;";
+          } else {
+            const calculatedHeight = Math.max(
+              52,
+              Math.round((day.amount / maxDaySpend) * 122),
+            );
+            barHeightStyle = `height: ${calculatedHeight}px;`;
+
+            if (day.dayIndex === peakDayIdx) {
+              barClass =
+                "w-7 rounded-full bg-mint-500 shadow-xs transition-all duration-300";
+            } else {
+              barClass =
+                "w-7 rounded-full bg-forest-900 transition-all duration-300";
+            }
+          }
+
+          html += `
+          <div class="flex flex-col items-center gap-2 group cursor-pointer relative" title="${tooltip}">
+            <div class="${barClass}" style="${barHeightStyle}"></div>
+            <span class="text-[11px] font-bold ${day.isToday ? "text-forest-900 font-extrabold" : "text-slate-400"}">${day.label}</span>
+          </div>
+        `;
+        });
+
+        container.innerHTML = html;
+      }
+
+      function runBillCycleResetChecks() {
+        const now = new Date();
+        const todayStr = getTodayString();
+        let updated = false;
+
+        (appState.bills || []).forEach((bill) => {
+          if (bill.frequency === "Daily") {
+            bill.status = "Auto";
+            if (bill.dueDate !== todayStr) {
+              bill.startDate = todayStr;
+              bill.dueDate = todayStr;
+              updated = true;
+            }
+            return;
+          }
+
+          if (bill.status === "Paid" && bill.paidAt) {
+            const hoursSincePaid =
+              (now.getTime() - bill.paidAt) / (1000 * 60 * 60);
+            if (hoursSincePaid >= 24) {
+              advanceBillCycle(bill);
+              bill.status = "Pending";
+              bill.paidAt = null;
+              updated = true;
+            }
+          } else if (bill.status === "Paid" && !bill.paidAt) {
+            if (bill.frequency === "Weekly" && now.getDay() === 1) {
+              advanceBillCycle(bill);
+              bill.status = "Pending";
+              updated = true;
+            } else if (bill.frequency === "Monthly" && now.getDate() === 1) {
+              advanceBillCycle(bill);
+              bill.status = "Pending";
+              updated = true;
+            } else if (
+              bill.frequency === "Yearly" &&
+              now.getMonth() === 0 &&
+              now.getDate() === 1
+            ) {
+              advanceBillCycle(bill);
+              bill.status = "Pending";
+              updated = true;
+            }
+          }
+        });
+
+        if (updated)
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(appState));
+      }
+
+      function advanceBillCycle(bill) {
+        const currentDue = new Date(bill.dueDate);
+        bill.startDate = bill.dueDate;
+
+        if (bill.frequency === "Weekly")
+          currentDue.setDate(currentDue.getDate() + 7);
+        else if (bill.frequency === "Monthly")
+          currentDue.setMonth(currentDue.getMonth() + 1);
+        else if (bill.frequency === "Yearly")
+          currentDue.setFullYear(currentDue.getFullYear() + 1);
+
+        bill.dueDate = currentDue.toISOString().split("T")[0];
+      }
+
+      function showToast(message, type = "success") {
+        const container = document.getElementById("toast-container");
+        if (!container) return;
+        const toast = document.createElement("div");
+        toast.className = `p-3.5 rounded-2xl shadow-xl text-white text-xs font-bold flex items-center justify-between gap-3 pointer-events-auto transition transform translate-y-2 opacity-0 duration-200 ${
+          type === "success"
+            ? "bg-forest-900 border border-forest-700"
+            : type === "warning"
+              ? "bg-amber-700"
+              : "bg-rose-600"
+        }`;
+
+        const iconName =
+          type === "success"
+            ? "check-circle"
+            : type === "warning"
+              ? "alert-triangle"
+              : "x-circle";
+        toast.innerHTML = `
+        <div class="flex items-center gap-2">
+          <i data-lucide="${iconName}" class="w-4 h-4 text-mint-400 shrink-0"></i>
+          <span>${message}</span>
+        </div>
+        <button onclick="this.parentElement.remove()" class="text-white/80 hover:text-white"><i data-lucide="x" class="w-3.5 h-3.5"></i></button>
+      `;
+
+        container.appendChild(toast);
+        lucide.createIcons();
+
+        setTimeout(
+          () => toast.classList.remove("translate-y-2", "opacity-0"),
+          10,
+        );
+        setTimeout(() => {
+          toast.classList.add("opacity-0", "translate-y-2");
+          setTimeout(() => toast.remove(), 200);
+        }, 3500);
+      }
+
+      let pendingConfirmAction = null;
+      function openConfirmModal({
+        title,
+        message,
+        color = "forest",
+        onConfirm,
+      }) {
+        document.getElementById("confirm-title").innerText = title;
+        document.getElementById("confirm-message").innerText = message;
+
+        const iconBox = document.getElementById("confirm-icon-box");
+        iconBox.className = `p-3 bg-${color === "rose" ? "rose" : color === "amber" ? "amber" : "forest"}-100 text-${color === "rose" ? "rose" : color === "amber" ? "amber" : "forest"}-900 rounded-2xl shrink-0`;
+
+        pendingConfirmAction = onConfirm;
+        document.getElementById("confirm-modal").classList.remove("hidden");
+        lucide.createIcons();
+      }
+
+      function closeConfirmModal(proceed = false) {
+        document.getElementById("confirm-modal").classList.add("hidden");
+        if (proceed && typeof pendingConfirmAction === "function") {
+          pendingConfirmAction();
+        }
+        pendingConfirmAction = null;
+      }
+
+      document
+        .getElementById("confirm-action-btn")
+        .addEventListener("click", () => closeConfirmModal(true));
+      function openModal(id) {
+        document.getElementById(id).classList.remove("hidden");
+      }
+      function closeModal(id) {
+        document.getElementById(id).classList.add("hidden");
+      }
+
+      function switchTab(tabId) {
+        document
+          .querySelectorAll(".tab-content")
+          .forEach((el) => el.classList.add("hidden"));
+        const target = document.getElementById(`tab-${tabId}`);
+        if (target) target.classList.remove("hidden");
+
+        document.querySelectorAll(".nav-btn").forEach((btn) => {
+          btn.className =
+            btn.dataset.tab === tabId
+              ? "nav-btn w-full flex items-center gap-3 px-3.5 py-2.5 rounded-2xl transition bg-forest-900 text-white shadow-xs"
+              : "nav-btn w-full flex items-center gap-3 px-3.5 py-2.5 rounded-2xl transition text-slate-500 hover:bg-slate-50 hover:text-slate-900";
+        });
+
+        document.querySelectorAll(".mobile-nav-btn").forEach((btn) => {
+          btn.className =
+            btn.dataset.tab === tabId
+              ? "mobile-nav-btn flex flex-col items-center text-forest-900 transition p-1"
+              : "mobile-nav-btn flex flex-col items-center text-slate-400 transition p-1";
+        });
+
+        renderAll();
+        window.scrollTo({ top: 0, behavior: "smooth" });
+      }
+
+      function calculateGroceryMetrics(item) {
+        const today = new Date();
+        today.setHours(0, 0, 0, 0);
+        const depletion = new Date(item.estDepletion);
+        depletion.setHours(0, 0, 0, 0);
+
+        const daysLeft = Math.ceil((depletion - today) / (1000 * 60 * 60 * 24));
+        let thresholdStatus = "Stocked";
+        if (daysLeft <= 0) thresholdStatus = "Depleted";
+        else if (daysLeft <= 4) thresholdStatus = "Buy Soon";
+
+        return { ...item, daysLeft, thresholdStatus };
+      }
+
+      function calculateBillProximity(dueDateStr) {
+        if (!dueDateStr) return 0;
+        const today = new Date();
+        today.setHours(0, 0, 0, 0);
+        const due = new Date(dueDateStr);
+        due.setHours(0, 0, 0, 0);
+
+        return Math.ceil((due - today) / (1000 * 60 * 60 * 24));
+      }
+
+      function renderOverview() {
+        const totalSpent = (appState.expenses || []).reduce(
+          (sum, e) => sum + e.amount,
+          0,
+        );
+        const remaining = appState.monthlyPool - totalSpent;
+        const burnPct = Math.min(
+          100,
+          Math.round((totalSpent / appState.monthlyPool) * 100),
+        );
+
+        document.getElementById("kpi-budget").innerText = formatPHP(
+          appState.monthlyPool,
+        );
+        document.getElementById("top-bar-pool").innerText = formatPHP(
+          appState.monthlyPool,
+        );
+        document.getElementById("kpi-spent").innerText = formatPHP(totalSpent);
+        document.getElementById("kpi-burn-badge").innerText = `${burnPct}%`;
+        document.getElementById("kpi-remaining").innerText =
+          formatPHP(remaining);
+
+        const pendingBillsCount = (appState.bills || []).filter(
+          (b) => b.status === "Pending" && b.frequency !== "Daily",
+        ).length;
+        document.getElementById("kpi-pending-bills").innerText =
+          pendingBillsCount;
+
+        const urgentGroceries = (appState.groceries || [])
+          .map(calculateGroceryMetrics)
+          .filter((g) => g.thresholdStatus !== "Stocked")
+          .sort((a, b) => a.daysLeft - b.daysLeft);
+
+        document.getElementById("kpi-urgent-groceries").innerText =
+          `${urgentGroceries.length} Needs Restock`;
+
+        document.getElementById("gauge-percentage-val").innerText =
+          `${burnPct}%`;
+        const arc = document.getElementById("gauge-progress-arc");
+        if (arc) {
+          const offset = 125.66 - 125.66 * (burnPct / 100);
+          arc.setAttribute("stroke-dashoffset", offset);
+        }
+
+        renderWeeklyAnalytics();
+
+        const nearestBill = [...(appState.bills || [])]
+          .filter((b) => b.frequency !== "Daily" && b.status === "Pending")
+          .sort((a, b) => new Date(a.dueDate) - new Date(b.dueDate))[0];
+
+        if (nearestBill) {
+          const daysLeft = calculateBillProximity(nearestBill.dueDate);
+          document.getElementById("reminder-bill-title").innerText =
+            nearestBill.name;
+          document.getElementById("reminder-bill-due").innerText =
+            `Due on ${nearestBill.dueDate} (${nearestBill.frequency})`;
+          document.getElementById("reminder-bill-amount").innerText = formatPHP(
+            nearestBill.actual || nearestBill.budgeted,
+          );
+          document.getElementById("reminder-bill-countdown").innerText =
+            daysLeft <= 0 ? "Due Today / Overdue" : `In ${daysLeft} days`;
+          document.getElementById("reminder-settle-btn").onclick = () =>
+            promptPayBill(nearestBill.id);
+        } else {
+          document.getElementById("reminder-bill-title").innerText =
+            "No Pending Bills";
+          document.getElementById("reminder-bill-due").innerText =
+            "All scheduled obligations are settled.";
+          document.getElementById("reminder-bill-amount").innerText = "₱0.00";
+          document.getElementById("reminder-bill-countdown").innerText =
+            "All Clear";
+          document.getElementById("reminder-settle-btn").onclick = () =>
+            switchTab("bills");
+        }
+
+        const radarContainer = document.getElementById(
+          "urgent-groceries-container",
+        );
+        if (urgentGroceries.length === 0) {
+          radarContainer.innerHTML = `<p class="py-4 text-center text-xs text-slate-400">All grocery supplies are well stocked!</p>`;
+        } else {
+          radarContainer.innerHTML = urgentGroceries
+            .slice(0, 4)
+            .map(
+              (g) => `
+          <div class="pt-2.5 flex items-center justify-between cursor-pointer hover:bg-slate-50 px-2 rounded-xl transition" onclick="inspectGrocery(${g.id})">
+            <div>
+              <p class="text-xs font-bold text-slate-900">${g.name}</p>
+              <span class="text-[10px] text-slate-400">${g.category}</span>
+            </div>
+            <span class="px-2 py-0.5 rounded-full text-[10px] font-black ${
+              g.thresholdStatus === "Depleted"
+                ? "bg-rose-50 text-rose-700"
+                : "bg-amber-50 text-amber-800"
+            }">
+              ${g.daysLeft <= 0 ? "Depleted" : g.daysLeft + "d left"}
+            </span>
+          </div>
+        `,
+            )
+            .join("");
+        }
+
+        const billsTbody = document.getElementById("incoming-bills-tbody");
+        const sortedBills = [...(appState.bills || [])].sort(
+          (a, b) => new Date(a.dueDate) - new Date(b.dueDate),
+        );
+
+        if (sortedBills.length === 0) {
+          billsTbody.innerHTML = `<tr><td colspan="6" class="py-4 text-center text-slate-400">No scheduled bills recorded.</td></tr>`;
+        } else {
+          billsTbody.innerHTML = sortedBills
+            .map((b) => {
+              const daysLeft = calculateBillProximity(b.dueDate);
+              const amt = b.actual || b.budgeted;
+
+              let proximityBadge = `<span class="font-bold text-slate-700">${daysLeft} days left</span>`;
+              if (b.frequency === "Daily") {
+                proximityBadge = `<span class="text-forest-700 font-bold">Auto 12:00 AM</span>`;
+              } else if (b.status === "Paid") {
+                proximityBadge = `<span class="text-emerald-700 font-bold">Settled ✓</span>`;
+              } else if (daysLeft < 0) {
+                proximityBadge = `<span class="text-rose-600 font-black animate-pulse">Overdue ${Math.abs(daysLeft)}d</span>`;
+              } else if (daysLeft <= 3) {
+                proximityBadge = `<span class="text-amber-600 font-bold">Due in ${daysLeft}d</span>`;
+              }
+
+              return `
+            <tr class="hover:bg-slate-50 transition cursor-pointer" onclick="inspectBill(${b.id})">
+              <td class="py-3 px-3 font-bold text-slate-900">${b.name}</td>
+              <td class="py-3 px-3"><span class="bg-slate-100 px-2 py-0.5 rounded-md font-semibold text-slate-600">${b.frequency}</span></td>
+              <td class="py-3 px-3 font-medium text-slate-600">${b.dueDate || "Everyday"}</td>
+              <td class="py-3 px-3 font-bold text-slate-800">${formatPHP(amt)}</td>
+              <td class="py-3 px-3">${proximityBadge}</td>
+              <td class="py-3 px-3 text-right" onclick="event.stopPropagation()">
+                ${
+                  b.frequency === "Daily"
+                    ? `<span class="text-[11px] text-slate-400 font-bold">Auto</span>`
+                    : b.status === "Paid"
+                      ? `<span class="text-[11px] text-slate-400 font-bold">Paid</span>`
+                      : `<button onclick="promptPayBill(${b.id})" class="px-3 py-1 bg-forest-900 hover:bg-forest-800 text-white font-bold rounded-full shadow-2xs text-[11px] transition">Mark Paid</button>`
+                }
+              </td>
+            </tr>
+          `;
+            })
+            .join("");
+        }
+      }
+
+      function setGroceryView(v) {
+        window.currentGroceryView = v;
+        const cardBtn = document.getElementById("grocery-view-card-btn");
+        const listBtn = document.getElementById("grocery-view-list-btn");
+        if (cardBtn && listBtn) {
+          cardBtn.className =
+            v === "card"
+              ? "p-1.5 rounded-full bg-white shadow-2xs text-forest-900 transition"
+              : "p-1.5 rounded-full text-slate-400 hover:text-slate-800 transition";
+          listBtn.className =
+            v === "list"
+              ? "p-1.5 rounded-full bg-white shadow-2xs text-forest-900 transition"
+              : "p-1.5 rounded-full text-slate-400 hover:text-slate-800 transition";
+        }
+        renderGroceries();
+      }
+
+      function handleGroceryFilterChange() {
+        renderGroceries();
+      }
+
+      function getFilteredGroceries() {
+        const q = (document.getElementById("grocery-search").value || "")
+          .toLowerCase()
+          .trim();
+        const cat = document.getElementById("grocery-cat-filter").value;
+        const sort = document.getElementById("grocery-sort-filter").value;
+
+        let list = (appState.groceries || []).map(calculateGroceryMetrics);
+
+        if (q) {
+          list = list.filter(
+            (item) =>
+              item.name.toLowerCase().includes(q) ||
+              item.category.toLowerCase().includes(q) ||
+              (item.description && item.description.toLowerCase().includes(q)),
+          );
+        }
+        if (cat !== "all") list = list.filter((item) => item.category === cat);
+
+        list.sort((a, b) => {
+          if (sort === "days-asc") return a.daysLeft - b.daysLeft;
+          if (sort === "days-desc") return b.daysLeft - a.daysLeft;
+          if (sort === "name-asc") return a.name.localeCompare(b.name);
+          if (sort === "name-desc") return b.name.localeCompare(a.name);
+          if (sort === "category-asc")
+            return a.category.localeCompare(b.category);
+          if (sort === "depletion-asc")
+            return new Date(a.estDepletion) - new Date(b.estDepletion);
+          return 0;
+        });
+
+        return list;
+      }
+
+      function renderGroceries() {
+        const container = document.getElementById("grocery-display-container");
+        if (!container) return;
+        const items = getFilteredGroceries();
+        const activeView = window.currentGroceryView || "card";
+
+        if (items.length === 0) {
+          container.innerHTML = `
+          <div class="bg-white p-10 rounded-[26px] border border-slate-200/70 text-center space-y-2 shadow-2xs">
+            <i data-lucide="shopping-bag" class="w-8 h-8 text-slate-300 mx-auto"></i>
+            <h4 class="text-sm font-bold text-slate-700">No Grocery Items Added Yet</h4>
+            <p class="text-xs text-slate-400">Click "Restock Groceries (Bundle)" above to log your first haul.</p>
+          </div>
+        `;
+          lucide.createIcons();
+          return;
+        }
+
+        if (activeView === "card") {
+          container.innerHTML = `
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+            ${items
+              .map((item) => {
+                let statusPill = `<span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-slate-100/90 text-slate-600"><span class="w-1.5 h-1.5 rounded-full bg-mint-500"></span> ${item.daysLeft}d left</span>`;
+
+                if (item.thresholdStatus === "Depleted") {
+                  statusPill = `<span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-rose-50 text-rose-700 border border-rose-100"><span class="w-1.5 h-1.5 rounded-full bg-rose-500 animate-pulse"></span> Depleted</span>`;
+                } else if (item.thresholdStatus === "Buy Soon") {
+                  statusPill = `<span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-amber-50 text-amber-800 border border-amber-100"><span class="w-1.5 h-1.5 rounded-full bg-amber-500"></span> ${item.daysLeft}d left</span>`;
+                }
+
+                return `
+                <div class="bg-white p-5 rounded-[26px] border border-slate-200/70 shadow-2xs hover:shadow-xs transition cursor-pointer flex flex-col justify-between" onclick="inspectGrocery(${item.id})">
+                  <div class="space-y-3">
+                    <div class="flex items-start justify-between gap-2">
+                      <div>
+                        <span class="text-[10px] font-bold text-slate-400 block tracking-tight uppercase">${item.category}</span>
+                        <h4 class="font-extrabold text-slate-900 text-sm mt-0.5 leading-snug">${item.name}</h4>
+                      </div>
+                      ${statusPill}
+                    </div>
+
+                    <div class="flex items-center justify-between text-xs pt-3 border-t border-slate-100">
+                      <div>
+                        <span class="text-[10px] uppercase font-bold text-slate-400 block leading-none">Est. Depletion</span>
+                        <span class="font-semibold text-slate-700 text-[11px]">${item.estDepletion}</span>
+                      </div>
+                      <div class="text-right">
+                        <span class="text-[10px] uppercase font-bold text-slate-400 block leading-none">Est. Price</span>
+                        <span class="font-bold text-slate-900 text-[11px]">${formatPHP(item.estPrice)}</span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div class="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between" onclick="event.stopPropagation()">
+                    <span class="text-[11px] font-bold text-forest-900 hover:text-forest-700 transition" onclick="inspectGrocery(${item.id})">
+                      View details →
+                    </span>
+                    <div class="flex items-center gap-1">
+                      <button onclick="openEditGroceryModal(${item.id})" class="p-1.5 rounded-full text-slate-400 hover:text-forest-900 hover:bg-slate-100 transition" title="Edit Item">
+                        <i data-lucide="edit-3" class="w-3.5 h-3.5"></i>
+                      </button>
+                      <button onclick="promptDeleteGrocery(${item.id})" class="p-1.5 rounded-full text-slate-400 hover:text-rose-600 hover:bg-slate-100 transition" title="Delete Item">
+                        <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              `;
+              })
+              .join("")}
+          </div>
+        `;
+        } else {
+          container.innerHTML = `
+          <div class="bg-white rounded-[26px] border border-slate-200/70 overflow-hidden shadow-2xs">
+            <div class="overflow-x-auto">
+              <table class="w-full text-left text-xs">
+                <thead class="bg-slate-50 text-slate-400 font-bold uppercase text-[10px] tracking-wider border-b border-slate-200/70">
+                  <tr>
+                    <th class="py-3 px-4">Item Name</th>
+                    <th class="py-3 px-4">Category</th>
+                    <th class="py-3 px-4">Depletion Date</th>
+                    <th class="py-3 px-4">Status</th>
+                    <th class="py-3 px-4 text-right">Est. Price</th>
+                    <th class="py-3 px-4 text-center">Actions</th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-slate-100 text-slate-700">
+                  ${items
+                    .map((item) => {
+                      let badge = `<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-600">${item.daysLeft}d left</span>`;
+                      if (item.thresholdStatus === "Depleted") {
+                        badge = `<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-50 text-rose-700">Depleted</span>`;
+                      } else if (item.thresholdStatus === "Buy Soon") {
+                        badge = `<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-50 text-amber-800">${item.daysLeft}d left</span>`;
+                      }
+
+                      return `
+                      <tr class="hover:bg-slate-50/70 cursor-pointer transition" onclick="inspectGrocery(${item.id})">
+                        <td class="py-3 px-4 font-bold text-slate-900">${item.name}</td>
+                        <td class="py-3 px-4 text-slate-400 font-medium">${item.category}</td>
+                        <td class="py-3 px-4 font-medium text-slate-600">${item.estDepletion}</td>
+                        <td class="py-3 px-4">${badge}</td>
+                        <td class="py-3 px-4 text-right font-bold text-slate-900">${formatPHP(item.estPrice)}</td>
+                        <td class="py-3 px-4 text-center" onclick="event.stopPropagation()">
+                          <div class="flex items-center justify-center gap-1">
+                            <button onclick="openEditGroceryModal(${item.id})" class="p-1 text-slate-400 hover:text-forest-900"><i data-lucide="edit-3" class="w-3.5 h-3.5"></i></button>
+                            <button onclick="promptDeleteGrocery(${item.id})" class="p-1 text-slate-400 hover:text-rose-600"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i></button>
+                          </div>
+                        </td>
+                      </tr>
+                    `;
+                    })
+                    .join("")}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        `;
+        }
+        lucide.createIcons();
+      }
+
+      function inspectGrocery(id) {
+        const raw = (appState.groceries || []).find((g) => g.id === id);
+        if (!raw) return;
+        const item = calculateGroceryMetrics(raw);
+
+        document.getElementById("detail-badge-icon").innerHTML =
+          `<i data-lucide="package" class="w-6 h-6 text-forest-900"></i>`;
+        document.getElementById("detail-badge-icon").className =
+          "p-2.5 bg-forest-50 rounded-2xl";
+        document.getElementById("detail-subtext").innerText = item.category;
+        document.getElementById("detail-title").innerText = item.name;
+
+        const body = document.getElementById("detail-body");
+        body.innerHTML = `
+        <div class="grid grid-cols-2 gap-3 bg-slate-50 p-4 rounded-2xl border border-slate-200/60">
+          <div><span class="text-slate-400 block text-[10px] uppercase font-bold">Status</span><span class="text-xs font-black ${item.thresholdStatus === "Stocked" ? "text-emerald-700" : item.thresholdStatus === "Buy Soon" ? "text-amber-700" : "text-rose-700"}">${item.thresholdStatus}</span></div>
+          <div><span class="text-slate-400 block text-[10px] uppercase font-bold">Days Left</span><span class="text-xs font-black text-slate-900">${item.daysLeft} days remaining</span></div>
+          <div><span class="text-slate-400 block text-[10px] uppercase font-bold">Last Restocked</span><span class="text-xs font-semibold text-slate-800">${item.lastBought}</span></div>
+          <div><span class="text-slate-400 block text-[10px] uppercase font-bold">Est. Depletion</span><span class="text-xs font-semibold text-slate-800">${item.estDepletion}</span></div>
+        </div>
+
+        <div class="space-y-2 text-xs">
+          <div class="flex justify-between py-1.5 border-b border-slate-100"><span class="text-slate-500">Initial Price Recorded:</span><span class="font-bold text-slate-900">${formatPHP(item.initialPrice)}</span></div>
+          <div class="flex justify-between py-1.5 border-b border-slate-100"><span class="text-slate-500">Est. Replenishment Cost:</span><span class="font-bold text-slate-900">${formatPHP(item.estPrice)}</span></div>
+          <div class="flex justify-between py-1.5 border-b border-slate-100"><span class="text-slate-500">Payment Method:</span><span class="font-bold text-slate-900">${item.paymentMethod || "Cash"}</span></div>
+          <div class="pt-2">
+            <span class="text-slate-500 block mb-1 font-bold">Item Notes:</span>
+            <p class="p-3 bg-slate-50 rounded-xl text-slate-700 text-xs italic">${item.description || "No notes provided."}</p>
+          </div>
+        </div>
+      `;
+
+        document.getElementById("detail-actions-footer").innerHTML = `
+        <button onclick="promptDeleteGrocery(${item.id})" class="text-rose-600 font-bold hover:underline">Delete Item</button>
+        <button onclick="closeModal('detail-modal'); openEditGroceryModal(${item.id});" class="px-6 py-2.5 bg-forest-900 hover:bg-forest-800 text-white font-bold rounded-full text-xs transition">Edit Item</button>
+      `;
+
+        openModal("detail-modal");
+        lucide.createIcons();
+      }
+
+      function openEditGroceryModal(id) {
+        const item = (appState.groceries || []).find((g) => g.id === id);
+        if (!item) return;
+
+        document.getElementById("eg-id").value = item.id;
+        document.getElementById("eg-name").value = item.name;
+        document.getElementById("eg-depletion").value = item.estDepletion;
+        document.getElementById("eg-cost").value = item.estPrice;
+        document.getElementById("eg-notes").value = item.description || "";
+
+        openModal("edit-grocery-modal");
+        lucide.createIcons();
+      }
+
+      function handleSaveGroceryEdit(e) {
+        e.preventDefault();
+        const id = parseInt(document.getElementById("eg-id").value);
+        const item = (appState.groceries || []).find((g) => g.id === id);
+        if (!item) return;
+
+        item.estDepletion = document.getElementById("eg-depletion").value;
+        item.estPrice = parseFloat(document.getElementById("eg-cost").value);
+        item.description = document.getElementById("eg-notes").value.trim();
+
+        closeModal("edit-grocery-modal");
+        saveState();
+        showToast(
+          `Updated "${item.name}"! Expense ledger remains untouched.`,
+          "success",
+        );
+      }
+
+      function promptDeleteGrocery(id) {
+        const item = (appState.groceries || []).find((g) => g.id === id);
+        if (!item) return;
+
+        openConfirmModal({
+          title: `Delete "${item.name}"?`,
+          message:
+            "This removes the item from your grocery engine inventory. Past recorded entries in the Daily Expense Log remain intact.",
+          color: "rose",
+          onConfirm: () => {
+            appState.groceries = (appState.groceries || []).filter(
+              (g) => g.id !== id,
+            );
+            closeModal("detail-modal");
+            saveState();
+            showToast(`Deleted ${item.name}`, "warning");
+          },
+        });
+      }
+
+      // MULTI-STEP GROCERY BUNDLE RESTOCK WIZARD
+      function openBundleModal() {
+        groceryStep = 1;
+        document.getElementById("bundle-restock-date").value = getTodayString();
+        const container = document.getElementById(
+          "bundle-items-rows-container",
+        );
+        container.innerHTML = "";
+        bundleCounter = 0;
+
+        addBundleRow();
+
+        updateBundleTotal();
+        setGroceryStep(1);
+        openModal("bundle-modal");
+        lucide.createIcons();
+      }
+
+      function setGroceryStep(step) {
+        if (step < 1 || step > 3) return;
+
+        if (step === 3) {
+          const hasValidItems = compileBundlePreviewTable();
+          if (!hasValidItems) {
+            showToast(
+              "Please complete item fields (Name, Price, Depletion) first.",
+              "warning",
+            );
+            return;
+          }
+        }
+
+        groceryStep = step;
+
+        document
+          .getElementById("step-content-1")
+          .classList.toggle("hidden", step !== 1);
+        document
+          .getElementById("step-content-2")
+          .classList.toggle("hidden", step !== 2);
+        document
+          .getElementById("step-content-3")
+          .classList.toggle("hidden", step !== 3);
+
+        const titles = [
+          "Step 1: Haul Information",
+          "Step 2: Add Grocery Items",
+          "Step 3: Review & Summary",
+        ];
+        const descs = [
+          "Specify bundle title and payment method.",
+          "Add purchased products, categories, and prices.",
+          "Review final breakdown before confirming.",
+        ];
+        document.getElementById("step-heading-title").innerText =
+          titles[step - 1];
+        document.getElementById("step-heading-desc").innerText =
+          descs[step - 1];
+
+        for (let i = 1; i <= 3; i++) {
+          const badge = document.getElementById(`step-badge-${i}`);
+          if (i === step) {
+            badge.className =
+              "w-6 h-6 rounded-full bg-forest-900 text-white flex items-center justify-center font-bold text-[11px] shadow-sm";
+          } else if (i < step) {
+            badge.className =
+              "w-6 h-6 rounded-full bg-mint-500 text-white flex items-center justify-center font-bold text-[11px]";
+          } else {
+            badge.className =
+              "w-6 h-6 rounded-full bg-slate-200 text-slate-500 flex items-center justify-center font-bold text-[11px]";
+          }
+        }
+
+        const btnBack = document.getElementById("bundle-btn-back");
+        const btnNext = document.getElementById("bundle-btn-next");
+
+        if (step === 1) {
+          btnBack.classList.add("opacity-0", "pointer-events-none");
+        } else {
+          btnBack.classList.remove("opacity-0", "pointer-events-none");
+        }
+
+        if (step === 3) {
+          btnNext.innerHTML = `<span>Confirm & Log</span> <i data-lucide="check" class="w-4 h-4"></i>`;
+          btnNext.className =
+            "px-6 py-2 bg-forest-900 hover:bg-forest-800 text-white font-bold text-xs rounded-full shadow-sm transition flex items-center gap-1.5";
+        } else {
+          btnNext.innerHTML = `<span>Next</span> <i data-lucide="chevron-right" class="w-4 h-4"></i>`;
+          btnNext.className =
+            "px-6 py-2 bg-forest-900 hover:bg-forest-800 text-white font-bold text-xs rounded-full shadow-sm transition flex items-center gap-1.5";
+        }
+
+        lucide.createIcons();
+      }
+
+      function navigateGroceryStep(delta) {
+        if (delta > 0 && groceryStep === 3) {
+          promptSubmitBundle();
+          return;
+        }
+        setGroceryStep(groceryStep + delta);
+      }
+
+      function addBundleRow() {
+        bundleCounter++;
+        const container = document.getElementById(
+          "bundle-items-rows-container",
+        );
+        const rowId = `bundle-card-${bundleCounter}`;
+
+        const card = document.createElement("div");
+        card.id = rowId;
+        card.className =
+          "bg-slate-50/80 p-4 rounded-2xl border border-slate-200/90 space-y-3.5 relative";
+
+        card.innerHTML = `
+        <div class="flex justify-between items-center pb-2 border-b border-slate-200/60">
+          <span class="text-[10px] font-black uppercase text-slate-400 tracking-wider">Item #${bundleCounter}</span>
+          ${
+            bundleCounter > 1
+              ? `
+            <button type="button" onclick="document.getElementById('${rowId}').remove(); updateBundleTotal();" class="text-slate-400 hover:text-rose-600 transition p-1 text-xs flex items-center gap-1">
+              <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+              <span>Remove</span>
+            </button>
+          `
+              : ""
+          }
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+          <div>
+            <label class="block text-xs font-bold text-slate-700 mb-1">Item Name *</label>
+            <input type="text" required class="item-name-input w-full px-4 py-2.5 bg-white border border-slate-200/90 rounded-2xl text-sm font-semibold text-slate-800 focus:ring-2 focus:ring-forest-900 focus:outline-none" placeholder="e.g. Diapers, Rice, Coffee" />
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-700 mb-1">Category *</label>
+            <select class="item-category-input w-full px-4 py-2.5 bg-white border border-slate-200/90 rounded-2xl text-sm font-bold text-slate-800 focus:ring-2 focus:ring-forest-900 focus:outline-none">
+              <option value="Personal Hygiene Kits">Personal Hygiene Kits</option>
+              <option value="Cooking Kit & Spices">Cooking Kit & Spices</option>
+              <option value="Pantry Staples" selected>Pantry Staples</option>
+              <option value="Snacks & Confectionery">Snacks & Confectionery</option>
+              <option value="Baby & Child Care">Baby & Child Care</option>
+              <option value="Fresh & Chilled">Fresh & Chilled</option>
+              <option value="Cleaning & Laundry">Cleaning & Laundry</option>
+              <option value="Others">Others</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+          <div>
+            <label class="block text-xs font-bold text-slate-700 mb-1">Price (₱) *</label>
+            <input type="number" step="0.01" required oninput="updateBundleTotal()" class="item-price-input w-full px-4 py-2.5 bg-white border border-slate-200/90 rounded-2xl text-sm font-bold text-slate-900 focus:ring-2 focus:ring-forest-900 focus:outline-none" placeholder="0.00" />
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-700 mb-1">Est. Depletion Date *</label>
+            <input type="date" required value="${getFutureDate(14)}" class="item-depletion-input w-full px-4 py-2.5 bg-white border border-slate-200/90 rounded-2xl text-sm font-semibold text-slate-800 focus:ring-2 focus:ring-forest-900 focus:outline-none" />
+          </div>
+        </div>
+
+        <div>
+          <input type="text" placeholder="Notes / Brand (Optional)" class="item-desc-input w-full px-4 py-2.5 bg-white border border-slate-200/90 rounded-2xl text-sm text-slate-700 font-medium focus:ring-2 focus:ring-forest-900 focus:outline-none" />
+        </div>
+      `;
+
+        container.appendChild(card);
+        updateBundleTotal();
+        lucide.createIcons();
+      }
+
+      function updateBundleTotal() {
+        let total = 0;
+        let count = 0;
+        document.querySelectorAll(".item-price-input").forEach((input) => {
+          const val = parseFloat(input.value);
+          if (!isNaN(val)) {
+            total += val;
+            count++;
+          }
+        });
+        document.getElementById("bundle-total-display").innerText =
+          formatPHP(total);
+        document.getElementById("bundle-item-counter").innerText =
+          `${count} item(s) in bundle`;
+        return total;
+      }
+
+      function compileBundlePreviewTable() {
+        const cards = document.querySelectorAll(
+          "#bundle-items-rows-container > div",
+        );
+        if (cards.length === 0) return false;
+
+        const tbody = document.getElementById("bundle-preview-table-body");
+        tbody.innerHTML = "";
+        let hasAtLeastOne = false;
+
+        cards.forEach((card) => {
+          const nameInput = card.querySelector(".item-name-input");
+          const priceInput = card.querySelector(".item-price-input");
+          const depInput = card.querySelector(".item-depletion-input");
+          const catInput = card.querySelector(".item-category-input");
+
+          if (!nameInput || !priceInput) return;
+          const name = nameInput.value.trim();
+          const price = parseFloat(priceInput.value);
+          const estDepletion = depInput ? depInput.value : getFutureDate(14);
+          const category = catInput ? catInput.value : "Pantry Staples";
+
+          if (!name && (isNaN(price) || price === 0)) return;
+          if (!name || isNaN(price) || price < 0 || !estDepletion) return;
+
+          hasAtLeastOne = true;
+          const tr = document.createElement("tr");
+          tr.className = "hover:bg-slate-50";
+          tr.innerHTML = `
+          <td class="py-3 px-3.5 font-bold text-slate-900">${name}</td>
+          <td class="py-3 px-3.5 text-slate-500 font-medium">${category}</td>
+          <td class="py-3 px-3.5 font-semibold text-slate-600">${estDepletion}</td>
+          <td class="py-3 px-3.5 text-right font-black text-slate-900">${formatPHP(price)}</td>
+        `;
+          tbody.appendChild(tr);
+        });
+
+        return hasAtLeastOne;
+      }
+
+      function promptSubmitBundle() {
+        const cards = document.querySelectorAll(
+          "#bundle-items-rows-container > div",
+        );
+        const itemsToLog = [];
+        let hasError = false;
+
+        cards.forEach((card) => {
+          const nameInput = card.querySelector(".item-name-input");
+          const priceInput = card.querySelector(".item-price-input");
+          const depInput = card.querySelector(".item-depletion-input");
+          const catInput = card.querySelector(".item-category-input");
+          const descInput = card.querySelector(".item-desc-input");
+
+          if (!nameInput || !priceInput) return;
+          const name = nameInput.value.trim();
+          const price = parseFloat(priceInput.value);
+          const estDepletion = depInput ? depInput.value : getFutureDate(14);
+          const category = catInput ? catInput.value : "Pantry Staples";
+          const desc = descInput ? descInput.value.trim() : "";
+
+          if (!name && (isNaN(price) || price === 0)) return;
+
+          if (!name || isNaN(price) || price < 0 || !estDepletion) {
+            hasError = true;
+            return;
+          }
+          itemsToLog.push({ name, category, price, estDepletion, desc });
+        });
+
+        if (hasError || itemsToLog.length === 0) {
+          showToast(
+            "Please enter at least one valid grocery item (Name, Price, Depletion).",
+            "warning",
+          );
+          return;
+        }
+
+        const totalAmount = itemsToLog.reduce((s, i) => s + i.price, 0);
+        const tripTitle =
+          document.getElementById("bundle-trip-title").value.trim() ||
+          "Grocery Restock";
+        const paymentMethod = document.getElementById(
+          "bundle-payment-method",
+        ).value;
+
+        openConfirmModal({
+          title: "Confirm Restock Submission",
+          message: `Commit ${itemsToLog.length} item(s) totaling ${formatPHP(totalAmount)} paid via ${paymentMethod}? This updates inventory and records an outflow in the Daily Expense Log.`,
+          color: "forest",
+          onConfirm: () => {
+            executeBundleSubmission(
+              itemsToLog,
+              totalAmount,
+              tripTitle,
+              paymentMethod,
+            );
+          },
+        });
+      }
+
+      function executeBundleSubmission(
+        itemsToLog,
+        totalAmount,
+        tripTitle,
+        paymentMethod,
+      ) {
+        const todayStr = getTodayString();
+
+        if (!appState.groceries) appState.groceries = [];
+        if (!appState.expenses) appState.expenses = [];
+
+        itemsToLog.forEach((item) => {
+          appState.groceries.push({
+            id: Date.now() + Math.floor(Math.random() * 10000),
+            name: item.name,
+            category: item.category,
+            initialPrice: item.price,
+            estPrice: item.price,
+            lastBought: todayStr,
+            estDepletion: item.estDepletion,
+            description: item.desc,
+            paymentMethod: paymentMethod,
+          });
+        });
+
+        appState.expenses.push({
+          id: Date.now() + Math.floor(Math.random() * 10000) + 1,
+          date: todayStr,
+          category: "Groceries",
+          desc: `${tripTitle} (${itemsToLog.length} items)`,
+          method: paymentMethod,
+          amount: totalAmount,
+          items: itemsToLog,
+        });
+
+        closeModal("bundle-modal");
+        closeConfirmModal(false);
+        saveState();
+        showToast(
+          `Restocked ${itemsToLog.length} item(s)! ${formatPHP(totalAmount)} logged to Expenses.`,
+          "success",
+        );
+      }
+
+      // MULTI-STEP RECURRING BILL WIZARD
+      function openAddBillModal() {
+        const modalTitle = document.getElementById("bill-modal-title");
+        if (modalTitle) modalTitle.innerText = "Add Recurring Bill";
+
+        document.getElementById("bf-id").value = "";
+
+        const nameInput = document.getElementById("bf-name");
+        if (nameInput) {
+          nameInput.value = "";
+          nameInput.disabled = false;
+          nameInput.classList.remove("bg-slate-100", "cursor-not-allowed");
+        }
+
+        const statusSelect = document.getElementById("bf-status");
+        if (statusSelect) {
+          statusSelect.value = "Pending";
+          statusSelect.disabled = false;
+          statusSelect.classList.remove("bg-slate-100", "cursor-not-allowed");
+        }
+
+        document.getElementById("bf-frequency").value = "Monthly";
+        document.getElementById("bf-budgeted").value = "";
+        document.getElementById("bf-actual").value = "";
+        document.getElementById("bf-startdate").value = getTodayString();
+        document.getElementById("bf-duedate").value = getFutureDate(30);
+        document.getElementById("bf-method").value = "Online Banking";
+
+        updateBillSidebar();
+        handleBillFrequencyChange();
+        setBillStep(1);
+        openModal("bill-modal");
+        lucide.createIcons();
+      }
+
+      function openEditBillModal(id) {
+        const bill = (appState.bills || []).find((b) => b.id === id);
+        if (!bill) return;
+
+        const modalTitle = document.getElementById("bill-modal-title");
+        if (modalTitle) modalTitle.innerText = `Edit: ${bill.name}`;
+
+        document.getElementById("bf-id").value = bill.id;
+
+        const nameInput = document.getElementById("bf-name");
+        if (nameInput) {
+          nameInput.value = bill.name;
+          nameInput.disabled = true;
+          nameInput.classList.add("bg-slate-100", "cursor-not-allowed");
+        }
+
+        const statusSelect = document.getElementById("bf-status");
+        if (statusSelect) {
+          statusSelect.value = bill.status;
+          statusSelect.disabled = true;
+          statusSelect.classList.add("bg-slate-100", "cursor-not-allowed");
+        }
+
+        document.getElementById("bf-frequency").value = bill.frequency;
+        document.getElementById("bf-budgeted").value = bill.budgeted;
+        document.getElementById("bf-actual").value = bill.actual || "";
+        document.getElementById("bf-startdate").value =
+          bill.startDate || getTodayString();
+        document.getElementById("bf-duedate").value =
+          bill.dueDate || getFutureDate(30);
+        document.getElementById("bf-method").value =
+          bill.paymentMethod || "Online Banking";
+
+        updateBillSidebar();
+        handleBillFrequencyChange();
+        setBillStep(1);
+        openModal("bill-modal");
+        lucide.createIcons();
+      }
+
+      function updateBillSidebar() {
+        const budEl = document.getElementById("bf-budgeted");
+        const freqEl = document.getElementById("bf-frequency");
+        const sideBud = document.getElementById("bill-sidebar-budget");
+        const sideFreq = document.getElementById("bill-sidebar-freq");
+
+        const budgeted = budEl ? parseFloat(budEl.value) || 0 : 0;
+        const freq = freqEl ? freqEl.value : "Monthly";
+
+        if (sideBud) sideBud.innerText = formatPHP(budgeted);
+        if (sideFreq) sideFreq.innerText = `${freq} cycle schedule`;
+      }
+
+      function handleBillFrequencyChange() {
+        const freqEl = document.getElementById("bf-frequency");
+        const freq = freqEl ? freqEl.value : "Monthly";
+        const datesContainer = document.getElementById("bf-dates-container");
+        const statusContainer = document.getElementById("bf-status-container");
+        const dailyNotice = document.getElementById("bf-daily-notice");
+
+        updateBillSidebar();
+
+        if (freq === "Daily") {
+          if (datesContainer) datesContainer.classList.add("hidden");
+          if (statusContainer) statusContainer.classList.add("hidden");
+          if (dailyNotice) dailyNotice.classList.remove("hidden");
+          document.getElementById("bf-startdate").removeAttribute("required");
+          document.getElementById("bf-duedate").removeAttribute("required");
+        } else {
+          if (datesContainer) datesContainer.classList.remove("hidden");
+          if (statusContainer) statusContainer.classList.remove("hidden");
+          if (dailyNotice) dailyNotice.classList.add("hidden");
+          document
+            .getElementById("bf-startdate")
+            .setAttribute("required", "required");
+          document
+            .getElementById("bf-duedate")
+            .setAttribute("required", "required");
+        }
+      }
+
+      function setBillStep(step) {
+        if (step < 1 || step > 3) return;
+
+        if (step === 2) {
+          const name = document.getElementById("bf-name").value.trim();
+          if (!name) {
+            showToast("Please enter a valid Bill Name.", "warning");
+            return;
+          }
+        }
+
+        if (step === 3) {
+          const budgeted = parseFloat(
+            document.getElementById("bf-budgeted").value,
+          );
+          if (isNaN(budgeted) || budgeted <= 0) {
+            showToast(
+              "Please enter a valid Budgeted Baseline amount.",
+              "warning",
+            );
+            return;
+          }
+          compileBillPreviewTable();
+        }
+
+        billStep = step;
+
+        document
+          .getElementById("bill-step-content-1")
+          .classList.toggle("hidden", step !== 1);
+        document
+          .getElementById("bill-step-content-2")
+          .classList.toggle("hidden", step !== 2);
+        document
+          .getElementById("bill-step-content-3")
+          .classList.toggle("hidden", step !== 3);
+
+        const titles = [
+          "Step 1: Bill Identity",
+          "Step 2: Schedule & Budget",
+          "Step 3: Review & Finalize",
+        ];
+        const descs = [
+          "Enter obligation name and recurring cadence.",
+          "Set budgeted baseline, statement dues, and dates.",
+          "Verify scheduled parameters before committing.",
+        ];
+        document.getElementById("bill-step-heading-title").innerText =
+          titles[step - 1];
+        document.getElementById("bill-step-heading-desc").innerText =
+          descs[step - 1];
+
+        for (let i = 1; i <= 3; i++) {
+          const badge = document.getElementById(`bill-step-badge-${i}`);
+          if (!badge) continue;
+          if (i === step) {
+            badge.className =
+              "w-6 h-6 rounded-full bg-forest-900 text-white flex items-center justify-center font-bold text-[11px] shadow-sm";
+          } else if (i < step) {
+            badge.className =
+              "w-6 h-6 rounded-full bg-mint-500 text-white flex items-center justify-center font-bold text-[11px]";
+          } else {
+            badge.className =
+              "w-6 h-6 rounded-full bg-slate-200 text-slate-500 flex items-center justify-center font-bold text-[11px]";
+          }
+        }
+
+        const btnBack = document.getElementById("bill-btn-back");
+        const btnNext = document.getElementById("bill-btn-next");
+
+        if (step === 1) {
+          btnBack.classList.add("opacity-0", "pointer-events-none");
+        } else {
+          btnBack.classList.remove("opacity-0", "pointer-events-none");
+        }
+
+        if (step === 3) {
+          btnNext.innerHTML = `<span>Save Schedule</span> <i data-lucide="check" class="w-4 h-4"></i>`;
+        } else {
+          btnNext.innerHTML = `<span>Next</span> <i data-lucide="chevron-right" class="w-4 h-4"></i>`;
+        }
+
+        lucide.createIcons();
+      }
+
+      function navigateBillStep(delta) {
+        if (delta > 0 && billStep === 3) {
+          submitBillForm();
+          return;
+        }
+        setBillStep(billStep + delta);
+      }
+
+      function compileBillPreviewTable() {
+        const name = document.getElementById("bf-name").value.trim();
+        const frequency = document.getElementById("bf-frequency").value;
+        const budgeted =
+          parseFloat(document.getElementById("bf-budgeted").value) || 0;
+        const actualVal = document.getElementById("bf-actual").value;
+        const method = document.getElementById("bf-method").value;
+        const dueDate =
+          frequency === "Daily"
+            ? "Daily (12:00 AM)"
+            : document.getElementById("bf-duedate").value;
+        const status =
+          frequency === "Daily"
+            ? "Automatic"
+            : document.getElementById("bf-status").value;
+
+        const tbody = document.getElementById("bill-preview-table-body");
+        if (!tbody) return;
+        tbody.innerHTML = `
+        <tr class="hover:bg-slate-50"><td class="py-3 px-4 font-semibold text-slate-500">Bill Name</td><td class="py-3 px-4 font-extrabold text-slate-900">${name}</td></tr>
+        <tr class="hover:bg-slate-50"><td class="py-3 px-4 font-semibold text-slate-500">Frequency</td><td class="py-3 px-4 font-bold text-slate-800">${frequency}</td></tr>
+        <tr class="hover:bg-slate-50"><td class="py-3 px-4 font-semibold text-slate-500">Budgeted Baseline</td><td class="py-3 px-4 font-black text-forest-900">${formatPHP(budgeted)}</td></tr>
+        <tr class="hover:bg-slate-50"><td class="py-3 px-4 font-semibold text-slate-500">Statement Amount</td><td class="py-3 px-4 font-bold text-slate-800">${actualVal ? formatPHP(actualVal) : "Awaiting invoice"}</td></tr>
+        <tr class="hover:bg-slate-50"><td class="py-3 px-4 font-semibold text-slate-500">Calendar Due Date</td><td class="py-3 px-4 font-semibold text-slate-700">${dueDate}</td></tr>
+        <tr class="hover:bg-slate-50"><td class="py-3 px-4 font-semibold text-slate-500">Payment Status</td><td class="py-3 px-4 font-bold text-slate-800">${status}</td></tr>
+        <tr class="hover:bg-slate-50"><td class="py-3 px-4 font-semibold text-slate-500">Payment Method</td><td class="py-3 px-4 font-medium text-slate-700">${method}</td></tr>
+      `;
+      }
+
+      function submitBillForm() {
+        const idVal = document.getElementById("bf-id").value;
+        const frequency = document.getElementById("bf-frequency").value;
+        const budgeted = parseFloat(
+          document.getElementById("bf-budgeted").value,
+        );
+        const actualVal = document.getElementById("bf-actual").value;
+        const actual = actualVal ? parseFloat(actualVal) : null;
+        const paymentMethod = document.getElementById("bf-method").value;
+
+        let startDate =
+          frequency === "Daily"
+            ? getTodayString()
+            : document.getElementById("bf-startdate").value;
+        let dueDate =
+          frequency === "Daily"
+            ? getTodayString()
+            : document.getElementById("bf-duedate").value;
+        let status =
+          frequency === "Daily"
+            ? "Auto"
+            : document.getElementById("bf-status").value;
+
+        if (idVal) {
+          const bill = (appState.bills || []).find(
+            (b) => b.id === parseInt(idVal),
+          );
+          if (bill) {
+            bill.frequency = frequency;
+            bill.budgeted = budgeted;
+            bill.actual = actual;
+            bill.startDate = startDate;
+            bill.dueDate = dueDate;
+            bill.paymentMethod = paymentMethod;
+            showToast(`Updated recurring bill "${bill.name}"!`, "success");
+          }
+        } else {
+          const name = document.getElementById("bf-name").value.trim();
+          const newBill = {
+            id: Date.now(),
+            name,
+            frequency,
+            status,
+            budgeted,
+            actual,
+            startDate,
+            dueDate,
+            paidAt: status === "Paid" ? Date.now() : null,
+            paymentMethod,
+          };
+          if (!appState.bills) appState.bills = [];
+          appState.bills.push(newBill);
+
+          if (status === "Paid") {
+            if (!appState.expenses) appState.expenses = [];
+            appState.expenses.push({
+              id: Date.now() + 1,
+              date: getTodayString(),
+              category: "Utilities & Bills",
+              desc: `Settled ${name} (${frequency})`,
+              method: paymentMethod,
+              amount: actual || budgeted,
+            });
+          }
+          showToast(`Created new recurring bill "${name}"!`, "success");
+        }
+
+        closeModal("bill-modal");
+        saveState();
+      }
+
+      function promptDeleteBill(id) {
+        const bill = (appState.bills || []).find((b) => b.id === id);
+        if (!bill) return;
+
+        openConfirmModal({
+          title: `Delete "${bill.name}"?`,
+          message:
+            "This removes the recurring bill schedule. Past recorded transactions in your Daily Expense Log remain untouched.",
+          color: "rose",
+          onConfirm: () => {
+            appState.bills = (appState.bills || []).filter((b) => b.id !== id);
+            closeModal("detail-modal");
+            saveState();
+            showToast(`Deleted ${bill.name}`, "warning");
+          },
+        });
+      }
+
+      function getFilteredBills() {
+        const q = (document.getElementById("bill-search").value || "")
+          .toLowerCase()
+          .trim();
+        const status = document.getElementById("bill-status-filter").value;
+        const freq = document.getElementById("bill-freq-filter").value;
+        const sort = document.getElementById("bill-sort-filter").value;
+
+        let list = [...(appState.bills || [])];
+
+        if (q) list = list.filter((b) => b.name.toLowerCase().includes(q));
+        if (status !== "all") list = list.filter((b) => b.status === status);
+        if (freq !== "all") list = list.filter((b) => b.frequency === freq);
+
+        list.sort((a, b) => {
+          if (sort === "due-asc")
+            return new Date(a.dueDate) - new Date(b.dueDate);
+          if (sort === "name-asc") return a.name.localeCompare(b.name);
+          if (sort === "name-desc") return b.name.localeCompare(a.name);
+          if (sort === "amount-desc")
+            return (b.actual || b.budgeted) - (a.actual || a.budgeted);
+          if (sort === "amount-asc")
+            return (a.actual || a.budgeted) - (b.actual || b.budgeted);
+          return 0;
+        });
+
+        return list;
+      }
+
+      function setBillView(v) {
+        window.currentBillView = v;
+        const cardBtn = document.getElementById("bill-view-card-btn");
+        const listBtn = document.getElementById("bill-view-list-btn");
+        if (cardBtn && listBtn) {
+          cardBtn.className =
+            v === "card"
+              ? "p-1.5 rounded-lg bg-white shadow-2xs text-forest-900"
+              : "p-1.5 rounded-lg text-slate-500 hover:text-slate-900";
+          listBtn.className =
+            v === "list"
+              ? "p-1.5 rounded-lg bg-white shadow-2xs text-forest-900"
+              : "p-1.5 rounded-lg text-slate-500 hover:text-slate-900";
+        }
+        renderBills();
+      }
+
+      function handleBillFilterChange() {
+        renderBills();
+      }
+
+      function renderBills() {
+        const container = document.getElementById("bills-display-container");
+        if (!container) return;
+        const bills = getFilteredBills();
+        const activeView = window.currentBillView || "card";
+
+        if (bills.length === 0) {
+          container.innerHTML = `
+          <div class="bg-white p-8 rounded-[28px] border border-slate-200/80 text-center space-y-2">
+            <i data-lucide="calendar" class="w-8 h-8 text-slate-300 mx-auto"></i>
+            <h4 class="text-sm font-bold text-slate-700">No Recurring Bills Found</h4>
+            <p class="text-xs text-slate-400">Click "+ Add Bill" above to add your first utility or recurring expense.</p>
+          </div>
+        `;
+          lucide.createIcons();
+          return;
+        }
+
+        if (activeView === "card") {
+          container.innerHTML = `
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+            ${bills
+              .map((b) => {
+                const daysLeft = calculateBillProximity(b.dueDate);
+                let statusBadge =
+                  b.frequency === "Daily"
+                    ? `<span class="px-2.5 py-0.5 rounded-full text-[10px] font-black bg-emerald-50 text-emerald-800">Auto Daily</span>`
+                    : b.status === "Paid"
+                      ? `<span class="px-2.5 py-0.5 rounded-full text-[10px] font-black bg-emerald-100 text-emerald-800">Paid ✓</span>`
+                      : `<span class="px-2.5 py-0.5 rounded-full text-[10px] font-black bg-amber-100 text-amber-800">Pending</span>`;
+
+                let borderAccent =
+                  b.frequency === "Daily"
+                    ? "border-slate-200/80"
+                    : b.status === "Paid"
+                      ? "border-slate-200/80"
+                      : daysLeft <= 3
+                        ? "border-rose-300 ring-1 ring-rose-100"
+                        : "border-slate-200/80";
+
+                return `
+                <div class="bg-white p-5 rounded-[26px] border ${borderAccent} shadow-2xs hover:shadow-sm transition flex flex-col justify-between" onclick="inspectBill(${b.id})">
+                  <div>
+                    <div class="flex items-start justify-between gap-2">
+                      <div>
+                        <span class="text-[10px] font-bold text-forest-800 bg-forest-50 px-2 py-0.5 rounded-md">${b.frequency}</span>
+                        <h4 class="font-black text-slate-900 text-sm mt-1.5 leading-snug">${b.name}</h4>
+                      </div>
+                      ${statusBadge}
+                    </div>
+
+                    <div class="mt-4 space-y-1.5 text-xs text-slate-500">
+                      <div class="flex justify-between"><span>Due Date:</span><span class="font-semibold text-slate-800">${b.dueDate || "Everyday"}</span></div>
+                      <div class="flex justify-between">
+                        <span>Countdown:</span>
+                        <span class="font-black ${b.status === "Paid" ? "text-emerald-700" : daysLeft <= 3 ? "text-rose-600" : "text-slate-800"}">
+                          ${b.frequency === "Daily" ? "Automatic 12:00 AM" : b.status === "Paid" ? "Settled this cycle" : daysLeft < 0 ? `Overdue by ${Math.abs(daysLeft)}d` : `${daysLeft} days left`}
+                        </span>
+                      </div>
+                      <div class="flex justify-between"><span>Budgeted:</span><span class="font-semibold text-slate-700">${formatPHP(b.budgeted)}</span></div>
+                      <div class="flex justify-between items-center pt-1">
+                        <span>Actual Statement:</span>
+                        <span class="text-sm font-black text-slate-900">${b.actual ? formatPHP(b.actual) : "Awaiting Invoice"}</span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div class="mt-5 pt-3 border-t border-slate-100 flex items-center justify-between" onclick="event.stopPropagation()">
+                    <div class="flex items-center gap-1">
+                      <button onclick="openEditBillModal(${b.id})" class="p-1.5 rounded-lg text-slate-400 hover:text-forest-900 hover:bg-slate-100 transition" title="Edit Bill">
+                        <i data-lucide="edit-3" class="w-4 h-4"></i>
+                      </button>
+                      <button onclick="promptDeleteBill(${b.id})" class="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-slate-100 transition" title="Delete Bill">
+                        <i data-lucide="trash-2" class="w-4 h-4"></i>
+                      </button>
+                    </div>
+
+                    ${
+                      b.frequency === "Daily"
+                        ? `<span class="text-[11px] text-slate-400 font-bold">Auto</span>`
+                        : b.status === "Paid"
+                          ? `<span class="text-[11px] text-emerald-700 font-bold">Settled ✓</span>`
+                          : `<button onclick="promptPayBill(${b.id})" class="px-4 py-1.5 bg-forest-900 hover:bg-forest-800 text-white text-xs font-bold rounded-full shadow-xs transition active:scale-95">Mark Paid</button>`
+                    }
+                  </div>
+                </div>
+              `;
+              })
+              .join("")}
+          </div>
+        `;
+        } else {
+          container.innerHTML = `
+          <div class="bg-white rounded-[28px] border border-slate-200/80 overflow-hidden shadow-2xs">
+            <div class="overflow-x-auto">
+              <table class="w-full text-left text-xs">
+                <thead class="bg-slate-50 text-slate-400 font-bold uppercase text-[10px] tracking-wider border-b border-slate-200">
+                  <tr>
+                    <th class="py-3 px-4">Status</th>
+                    <th class="py-3 px-4">Bill Name</th>
+                    <th class="py-3 px-4">Frequency</th>
+                    <th class="py-3 px-4">Due Date</th>
+                    <th class="py-3 px-4">Budgeted</th>
+                    <th class="py-3 px-4">Actual Statement</th>
+                    <th class="py-3 px-4 text-center">Action</th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-slate-100 text-slate-700">
+                  ${bills
+                    .map(
+                      (b) => `
+                    <tr class="hover:bg-slate-50 cursor-pointer transition" onclick="inspectBill(${b.id})">
+                      <td class="py-3 px-4">
+                        <span class="px-2.5 py-0.5 rounded-full text-[10px] font-bold ${b.frequency === "Daily" ? "bg-emerald-50 text-emerald-800" : b.status === "Paid" ? "bg-emerald-100 text-emerald-800" : "bg-amber-100 text-amber-800"}">
+                          ${b.frequency === "Daily" ? "Auto Daily" : b.status}
+                        </span>
+                      </td>
+                      <td class="py-3 px-4 font-bold text-slate-900">${b.name}</td>
+                      <td class="py-3 px-4 text-slate-500">${b.frequency}</td>
+                      <td class="py-3 px-4 font-medium">${b.dueDate || "Everyday"}</td>
+                      <td class="py-3 px-4 text-slate-600">${formatPHP(b.budgeted)}</td>
+                      <td class="py-3 px-4 font-black text-slate-900">${b.actual ? formatPHP(b.actual) : "—"}</td>
+                      <td class="py-3 px-4 text-center" onclick="event.stopPropagation()">
+                        <div class="flex items-center justify-center gap-1">
+                          <button onclick="openEditBillModal(${b.id})" class="p-1 rounded-md text-slate-400 hover:text-forest-900"><i data-lucide="edit-3" class="w-3.5 h-3.5"></i></button>
+                          <button onclick="promptDeleteBill(${b.id})" class="p-1 rounded-md text-slate-400 hover:text-rose-600"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i></button>
+                          ${b.frequency !== "Daily" && b.status !== "Paid" ? `<button onclick="promptPayBill(${b.id})" class="px-2.5 py-1 bg-forest-900 text-white rounded-full text-[10px] font-bold ml-1">Pay</button>` : ""}
+                        </div>
+                      </td>
+                    </tr>
+                  `,
+                    )
+                    .join("")}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        `;
+        }
+        lucide.createIcons();
+      }
+
+      function inspectBill(id) {
+        const b = (appState.bills || []).find((item) => item.id === id);
+        if (!b) return;
+
+        const daysLeft = calculateBillProximity(b.dueDate);
+        document.getElementById("detail-badge-icon").innerHTML =
+          `<i data-lucide="calendar" class="w-6 h-6 text-forest-900"></i>`;
+        document.getElementById("detail-badge-icon").className =
+          "p-2.5 bg-forest-50 rounded-2xl";
+        document.getElementById("detail-subtext").innerText =
+          `Recurring Obligation • ${b.frequency}`;
+        document.getElementById("detail-title").innerText = b.name;
+
+        const body = document.getElementById("detail-body");
+        body.innerHTML = `
+        <div class="grid grid-cols-2 gap-3 bg-slate-50 p-3.5 rounded-2xl border border-slate-200">
+          <div><span class="text-slate-400 block text-[10px] uppercase font-bold">Status</span><span class="text-xs font-black ${b.status === "Paid" ? "text-emerald-700" : "text-amber-700"}">${b.frequency === "Daily" ? "Automatic Daily" : b.status}</span></div>
+          <div><span class="text-slate-400 block text-[10px] uppercase font-bold">Countdown</span><span class="text-xs font-black text-slate-900">${b.frequency === "Daily" ? "12:00 AM Midnight" : b.status === "Paid" ? "Cycle locked" : daysLeft + " days left"}</span></div>
+          <div><span class="text-slate-400 block text-[10px] uppercase font-bold">Starting Date</span><span class="text-xs font-semibold text-slate-800">${b.startDate || "—"}</span></div>
+          <div><span class="text-slate-400 block text-[10px] uppercase font-bold">Due Date</span><span class="text-xs font-semibold text-slate-800">${b.dueDate || "—"}</span></div>
+        </div>
+
+        <div class="space-y-2">
+          <div class="flex justify-between py-1.5 border-b border-slate-100"><span class="text-slate-500">Budgeted Baseline:</span><span class="font-bold text-slate-900">${formatPHP(b.budgeted)}</span></div>
+          <div class="flex justify-between py-1.5 border-b border-slate-100"><span class="text-slate-500">Actual Statement Amount:</span><span class="font-bold text-slate-900">${b.actual ? formatPHP(b.actual) : "Awaiting invoice"}</span></div>
+          <div class="flex justify-between py-1.5 border-b border-slate-100"><span class="text-slate-500">Payment Method:</span><span class="font-bold text-slate-900">${b.paymentMethod || "Online Banking"}</span></div>
+        </div>
+      `;
+
+        document.getElementById("detail-actions-footer").innerHTML = `
+        <button onclick="promptDeleteBill(${b.id})" class="text-rose-600 font-bold hover:underline">Delete Bill</button>
+        <button onclick="closeModal('detail-modal'); openEditBillModal(${b.id});" class="px-6 py-2 bg-forest-900 hover:bg-forest-800 text-white font-bold rounded-full text-xs transition">Edit Schedule</button>
+      `;
+
+        openModal("detail-modal");
+        lucide.createIcons();
+      }
+
+      function promptPayBill(billId) {
+        const bill = (appState.bills || []).find((b) => b.id === billId);
+        if (!bill) return;
+
+        const amtToPay = bill.actual || bill.budgeted;
+
+        openConfirmModal({
+          title: "Confirm Bill Payment",
+          message: `Mark "${bill.name}" as PAID? This records an outflow of ${formatPHP(amtToPay)} to your Daily Expense Log. Status stays Paid until cycle reset.`,
+          color: "forest",
+          onConfirm: () => {
+            bill.status = "Paid";
+            bill.actual = amtToPay;
+            bill.paidAt = Date.now();
+
+            if (!appState.expenses) appState.expenses = [];
+            appState.expenses.push({
+              id: Date.now(),
+              date: getTodayString(),
+              category: "Utilities & Bills",
+              desc: `Settled ${bill.name} (${bill.frequency})`,
+              method: bill.paymentMethod || "Online Banking",
+              amount: amtToPay,
+            });
+
+            saveState();
+            showToast(
+              `Marked ${bill.name} as Paid! ${formatPHP(amtToPay)} logged to Expenses.`,
+              "success",
+            );
+          },
+        });
+      }
+
+      function renderExpenses() {
+        const catFilterEl = document.getElementById("expense-cat-filter");
+        const catFilter = catFilterEl ? catFilterEl.value : "all";
+        const tbody = document.getElementById("expense-table-body");
+        const summaryText = document.getElementById("expense-count-summary");
+        if (!tbody) return;
+
+        let filtered = [...(appState.expenses || [])];
+        if (catFilter !== "all")
+          filtered = filtered.filter((e) => e.category === catFilter);
+        filtered.sort((a, b) => new Date(b.date) - new Date(a.date));
+
+        if (summaryText) {
+          summaryText.innerText = `Showing ${filtered.length} recorded transaction(s)`;
+        }
+
+        if (filtered.length === 0) {
+          tbody.innerHTML = `<tr><td colspan="6" class="py-8 text-center text-slate-400 font-medium">No transactions recorded yet in this category.</td></tr>`;
+          return;
+        }
+
+        tbody.innerHTML = filtered
+          .map((e) => {
+            let catBadge =
+              e.category === "Groceries"
+                ? `<span class="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800">Groceries</span>`
+                : `<span class="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800">Utilities & Bills</span>`;
+
+            return `
+          <tr class="hover:bg-slate-50 transition cursor-pointer" onclick="openExpenseDetailModal(${e.id})">
+            <td class="py-3 px-4 font-semibold text-slate-600">${e.date}</td>
+            <td class="py-3 px-4">${catBadge}</td>
+            <td class="py-3 px-4 font-bold text-slate-900">${e.desc}</td>
+            <td class="py-3 px-4 text-slate-500 font-medium">${e.method}</td>
+            <td class="py-3 px-4 text-right font-black text-slate-900">${formatPHP(e.amount)}</td>
+            <td class="py-3 px-4 text-center">
+              <button class="px-3 py-1 bg-slate-100 hover:bg-forest-50 hover:text-forest-900 rounded-full text-[11px] font-bold text-slate-600 transition">
+                View Breakdown
+              </button>
+            </td>
+          </tr>
+        `;
+          })
+          .join("");
+      }
+
+      function openExpenseDetailModal(id) {
+        const e = (appState.expenses || []).find((x) => x.id === id);
+        if (!e) return;
+
+        document.getElementById("exp-detail-title").innerText = e.desc;
+        document.getElementById("exp-meta-date").innerText = e.date;
+        document.getElementById("exp-meta-category").innerText = e.category;
+        document.getElementById("exp-meta-method").innerText = e.method;
+        document.getElementById("exp-meta-amount").innerText = formatPHP(
+          e.amount,
+        );
+
+        const tableArea = document.getElementById("exp-detail-table-area");
+
+        if (e.category === "Groceries" && e.items && e.items.length > 0) {
+          document.getElementById("exp-detail-footer-count").innerText =
+            `Showing ${e.items.length} item(s) in bundle`;
+          tableArea.innerHTML = `
+          <div class="rounded-2xl border border-slate-200/80 overflow-hidden shadow-2xs">
+            <table class="w-full text-left text-xs">
+              <thead class="bg-slate-50 text-slate-400 font-bold uppercase text-[10px] tracking-wider border-b border-slate-200/60">
+                <tr>
+                  <th class="py-3 px-3.5">#</th>
+                  <th class="py-3 px-3.5">Item Name</th>
+                  <th class="py-3 px-3.5">Category</th>
+                  <th class="py-3 px-3.5">Depletion</th>
+                  <th class="py-3 px-3.5 text-right">Amount</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-slate-100 text-slate-700">
+                ${e.items
+                  .map(
+                    (item, idx) => `
+                  <tr class="hover:bg-slate-50/70 transition">
+                    <td class="py-2.5 px-3.5 text-slate-400 font-semibold">${idx + 1}</td>
+                    <td class="py-2.5 px-3.5 font-bold text-slate-900">${item.name}</td>
+                    <td class="py-2.5 px-3.5 text-slate-500 font-medium">${item.category}</td>
+                    <td class="py-2.5 px-3.5 font-semibold text-slate-600">${item.estDepletion || "—"}</td>
+                    <td class="py-2.5 px-3.5 text-right font-black text-slate-900">${formatPHP(item.price)}</td>
+                  </tr>
+                `,
+                  )
+                  .join("")}
+              </tbody>
+            </table>
+          </div>
+        `;
+        } else {
+          document.getElementById("exp-detail-footer-count").innerText =
+            `1 obligation payment recorded`;
+          tableArea.innerHTML = `
+          <div class="rounded-2xl border border-slate-200/80 p-5 space-y-3 bg-slate-50/50">
+            <div class="flex justify-between items-center py-2 border-b border-slate-200/60">
+              <span class="text-xs font-semibold text-slate-500">Transaction Description:</span>
+              <span class="text-xs font-bold text-slate-900">${e.desc}</span>
+            </div>
+            <div class="flex justify-between items-center py-2 border-b border-slate-200/60">
+              <span class="text-xs font-semibold text-slate-500">Payment Medium:</span>
+              <span class="text-xs font-bold text-slate-900">${e.method}</span>
+            </div>
+            <div class="flex justify-between items-center py-2">
+              <span class="text-xs font-semibold text-slate-500">Total Cleared Outflow:</span>
+              <span class="text-sm font-black text-forest-900">${formatPHP(e.amount)}</span>
+            </div>
+          </div>
+        `;
+        }
+
+        openModal("expense-detail-modal");
+        lucide.createIcons();
+      }
+
+      function editBudgetPool() {
+        const val = prompt(
+          "Enter new monthly expense pool ceiling (₱):",
+          appState.monthlyPool,
+        );
+        if (val !== null && !isNaN(val) && parseFloat(val) > 0) {
+          appState.monthlyPool = parseFloat(val);
+          saveState();
+          showToast(
+            `Monthly operating pool updated to ${formatPHP(appState.monthlyPool)}`,
+            "success",
+          );
+        }
+      }
+
+      function renderAll() {
+        runBillCycleResetChecks();
+        renderOverview();
+        renderGroceries();
+        renderBills();
+        renderExpenses();
+        lucide.createIcons();
+      }
+
+      window.addEventListener("DOMContentLoaded", () => {
+        renderAll();
+      });
+    </script>
+  </body>
+</html>
