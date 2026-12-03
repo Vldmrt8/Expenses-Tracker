@@ -3,3 +3,6 @@ node_modules/
 # Local only: old Supabase login page and backups (contain the old project key)
 login.html
 *.bak
+
+# Desktop app build output (rebuild with scripts/build-desktop-app.ps1)
+desktop-app/*.exe

@@ -1,7 +1,8 @@
 # HomeOps
 
 Household expenses tracker: groceries, bills, transport, personal spending, wallets and the piggery.
-Version 2 runs entirely on the device. There is no login and no online database; nothing leaves your phone.
+Version 2 has no login and no online database; nothing goes to the internet.
+With the desktop app, your records live on your PC and your phone uses the same ones over home Wi-Fi.
 
 ## Run it locally
 
@@ -23,6 +24,75 @@ Open the phone address in Chrome, then use the browser menu → **Add to Home sc
 > the ones you add on your phone. Use **Backup & data** to move them between devices.
 
 If Windows asks whether to allow Node through the firewall, allow it on private networks so the phone can connect.
+
+## Desktop app (one click to start, one to stop)
+
+Two icons on the Desktop, like the AIO Dashboard:
+
+- **HomeOps** starts the server in the background and opens HomeOps in its own window
+  (no tabs or address bar). Clicking it again brings the open window to the front.
+- **Stop HomeOps** closes the window, stops the server and removes the tray icon.
+- Your phone can use the same records over Wi-Fi: see **Use it on your phone (sync)** below.
+
+While it runs, a HomeOps icon sits in the tray (near the clock): left-click opens the window,
+right-click shows the server status, the logs folder and *Stop HomeOps and quit*.
+Closing the window leaves the server running in the tray; use **Stop HomeOps** to end everything.
+
+Build it (or rebuild after pulling changes to `desktop-app/`), from the project folder:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\build-desktop-app.ps1
+```
+
+(`npm run desktop` does the same.)
+
+It uses only what's already in Windows (the .NET Framework C# compiler) and Node.js, and creates:
+`desktop-app\HomeOps.exe`, `desktop-app\app.ico` / `stop.ico`, and the two Desktop shortcuts.
+
+- The server listens on port 5180: `http://127.0.0.1:5180` on this PC, and the PC's Wi-Fi address for phones.
+  A phone has to pair with a code first (below). Only the app's own files are served, never the rest of the project.
+- Records: `%LOCALAPPDATA%\HomeOps\data\homeops-data.json` (the same format as a backup file).
+  The first change each day keeps a copy of the day before in `dataackups` (the newest 14).
+- Records from the dev server (port 5173) or a normal browser aren't in it. Move them in with
+  **Backup & data → Download backup** there, then **Restore from backup** in the desktop window.
+- Logs: `%LOCALAPPDATA%\HomeOps\logs` (`app.log`, `server.log`).
+- Don't move or rename the project folder without rebuilding: the shortcuts and the app point to it.
+
+## Use it on your phone (sync)
+
+The desktop app keeps one copy of the records on the PC. The PC window and every connected phone
+read and save that same copy, so they always match: a save on the phone shows up on the PC within
+a few seconds, and the other way round.
+
+1. Start HomeOps on the PC (Desktop icon) and open **Backup & data**.
+   The card **Use HomeOps on your phone** shows an address like `http://192.168.1.85:5180` and a 6-digit code.
+2. On the phone, on the same Wi-Fi, open that address in **Safari** (iPhone) or **Chrome** (Android).
+3. Type the code. It works once and for 10 minutes; 5 wrong tries cancel it. Each phone pairs once.
+4. Add it to the Home Screen (Safari: **Share → Add to Home Screen**) so it opens like an app.
+
+Good to know:
+- The phone works while it's on the same Wi-Fi and HomeOps is running on the PC. Otherwise it shows
+  "Can't reach your PC" and reconnects by itself. Saves never pretend to work: if the PC can't be
+  reached, the form says nothing was saved.
+- Keep the PC's address the same (set a fixed IP for it in the router), or the phone's Home Screen icon
+  will point to the old address. If it changes, open the new address and pair again.
+- **Backup & data → Disconnect all** (on the PC) signs every phone out; they need a new code.
+- Records that were on the phone before stay saved in the phone's browser, but aren't used while it's
+  connected to the PC. To bring them over: Download backup there first, then Restore from backup.
+- Traffic stays on your home network and isn't encrypted (plain `http`), so only pair on Wi-Fi you trust.
+- If the phone can't open the address, allow Node.js through Windows Firewall on **private** networks
+  and make sure Windows treats your Wi-Fi as a private network.
+- `npm run dev` doesn't sync: it serves the app to the phone, but each browser keeps its own records.
+
+## Works offline (PWA)
+
+`sw.js` saves the app's own files the first time it opens, so HomeOps still opens when the
+server isn't running. It always asks the server first, so updated files show up right away.
+Browsers allow this only on `localhost`, `127.0.0.1` or `https`: the desktop app and the computer get it,
+a phone over the Wi-Fi address (`http://192.168.x.x`) does not (the app still works there, it just needs the server).
+With the desktop app, the window still opens when the server is stopped, but it asks you to start HomeOps,
+because the records are kept by the server.
+In Edge or Chrome on the computer you can also use **Install HomeOps** from the address bar.
 
 ## Wallets are optional
 
@@ -48,7 +118,8 @@ If Windows asks whether to allow Node through the firewall, allow it on private 
 
 ## Where the data lives
 
-- Stored in the browser's IndexedDB on the device (`assets/js/local-db.js`).
+- Desktop app and connected phones: on the PC, in `%LOCALAPPDATA%\HomeOps\data` (see above).
+- Otherwise (`npm run dev`, or any other server): in the browser's IndexedDB on the device (`assets/js/local-db.js`).
 - The app asks the browser to keep the data persistent so it isn't cleared to free up space.
 - **Backup & data** (gear icon) → *Download backup* saves a `.json` file of everything; on a phone it opens the share sheet so you can send it to Drive, email or Messenger.
 - *Restore from backup* replaces what's on the device with a backup file.
@@ -63,13 +134,19 @@ If Windows asks whether to allow Node through the firewall, allow it on private 
 
 ```
 index.html                 markup for every screen and modal
-assets/js/local-db.js      on-device database (IndexedDB) with a Supabase-style query API
+assets/js/local-db.js      on-device database (IndexedDB) with a Supabase-style query API; sends queries to the PC hub when there is one
 assets/js/core.js          state, helpers, navigation, data loading, wallet checks
 assets/js/views.js         every screen: home, lists, boards, filters, detail sheets
 assets/js/records.js       ledger links, wallet movements, delete with undo, data upgrade
 assets/js/forms.js         every add/edit form (one sheet, a different layout per tracker)
 assets/js/search-boot.js   global search, startup
-assets/js/ui.js            mobile shell: bottom sheets, search, backup/restore
+assets/js/ui.js            mobile shell: bottom sheets, search, backup/restore, offline registration
+sw.js                      service worker: opens the app without the server (PWA)
+manifest.webmanifest       app name, icons and colours for installing
+desktop-app/               HomeOps.cs (tray app), MakeIcons.cs, app.ico, stop.ico
+scripts/serve.js           small server (PORT, HOST and DATA_DIR can be set; DATA_DIR turns on the hub)
+scripts/hub.js             PC hub: the shared records, phone pairing, daily copies
+scripts/build-desktop-app.ps1  builds HomeOps.exe, the icons and the Desktop shortcuts
 src/app.css                stylesheet source (compiled to assets/css/app.css)
 tailwind.config.js         brand colours and fonts
 assets/img/                logo and app icons

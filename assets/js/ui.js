@@ -211,7 +211,213 @@ function readLastBackup() {
   }
 }
 
+// ---------- PC hub (sync with phones) ----------
+// When the desktop app serves HomeOps, records live on the PC (see local-db.js).
+// A phone pairs once with a 6-digit code; after that both show the same data.
+let hubGateWaiters = [];
+let hubSyncTimer = null;
+let hubPanelTimer = null;
+
+function showHubGate(state) {
+  const gate = document.getElementById("hub-gate");
+  if (!gate) return;
+  const pair = state === "pair";
+  document.getElementById("hub-gate-pair").classList.toggle("hidden", !pair);
+  document.getElementById("hub-gate-down").classList.toggle("hidden", pair);
+  const msg = document.getElementById("hub-gate-down-msg");
+  if (msg && localDb.hub.local) {
+    msg.textContent = "HomeOps keeps your records on this PC, and its server isn't running. Click the HomeOps icon on your Desktop to start it.";
+  }
+  gate.classList.remove("hidden");
+  if (pair) setTimeout(() => document.getElementById("hub-code")?.focus(), 50);
+  if (typeof lucide !== "undefined") lucide.createIcons();
+}
+
+function hideHubGate() {
+  document.getElementById("hub-gate")?.classList.add("hidden");
+}
+
+function onHubState(state) {
+  if (state === "ready") {
+    hideHubGate();
+    const waiting = hubGateWaiters;
+    hubGateWaiters = [];
+    waiting.forEach((resolve) => resolve());
+  } else if (state === "pair" || state === "down") {
+    showHubGate(state);
+  }
+}
+
+// Called once at startup, before the records are loaded
+async function runHubGate() {
+  const h = localDb.hub;
+  if (!h.on) return;
+  localDb.onHubState(onHubState);
+  // Another device saved: reload what's on screen
+  localDb.onChange(({ op }) => {
+    if (op !== "sync") return;
+    clearTimeout(hubSyncTimer);
+    hubSyncTimer = setTimeout(() => {
+      if (currentUser) reloadState();
+      if (isDataSheetOpen()) refreshDataSummary();
+    }, 150);
+  });
+  if (h.state === "ready") return;
+  showHubGate(h.state);
+  await new Promise((resolve) => hubGateWaiters.push(resolve));
+}
+
+async function submitHubCode(e) {
+  e.preventDefault();
+  const input = document.getElementById("hub-code");
+  const err = document.getElementById("hub-code-error");
+  const btn = document.getElementById("hub-code-submit");
+  const code = (input.value || "").replace(/\D/g, "");
+  const fail = (msg) => {
+    err.textContent = msg;
+    err.classList.remove("hidden");
+    input.focus();
+  };
+  if (code.length !== 6) return fail("Type the 6 digits shown on your PC.");
+  err.classList.add("hidden");
+  btn.disabled = true;
+  try {
+    await localDb.pair(code);
+    input.value = "";
+    showToast("Connected to your PC.", "success");
+  } catch (ex) {
+    fail(ex.message || "Couldn't connect. Try again.");
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+async function retryHubNow(btn) {
+  if (btn) btn.disabled = true;
+  try {
+    await localDb.retryHub();
+  } catch (_) {
+    showToast("Still can't reach your PC.", "warning");
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+function isDataSheetOpen() {
+  const el = document.getElementById("data-sheet");
+  return !!el && getComputedStyle(el).display !== "none";
+}
+
+function whereRecordsLive() {
+  const h = localDb.hub;
+  if (!h.on) return "on this device";
+  return h.local ? "on this PC" : "on your PC";
+}
+
+async function renderHubPanel() {
+  const el = document.getElementById("hub-panel");
+  if (!el) return;
+  const h = localDb.hub;
+  if (!h.on) {
+    el.classList.add("hidden");
+    return;
+  }
+  el.classList.remove("hidden");
+
+  if (!h.local) {
+    el.innerHTML = `
+      <div class="hub-card flex items-start gap-3">
+        <i data-lucide="link" class="w-4 h-4 text-forest-700 mt-0.5 shrink-0"></i>
+        <div class="min-w-0">
+          <p class="text-[13px] font-bold text-ink">Connected to your PC${h.pcName ? ` (${escapeHtml(h.pcName)})` : ""}</p>
+          <p class="text-[12px] text-slate-600 leading-relaxed mt-1">Saves go straight to the PC, and changes made on other devices show up here within a few seconds. Works on the same Wi-Fi as the PC while HomeOps is running there.</p>
+        </div>
+      </div>`;
+    if (typeof lucide !== "undefined") lucide.createIcons();
+    return;
+  }
+
+  let info;
+  try {
+    info = await localDb.pairingInfo();
+  } catch (err) {
+    el.innerHTML = `<div class="hub-card text-[12px] text-slate-600">${escapeHtml(err.message || "Couldn't get a pairing code.")}</div>`;
+    return;
+  }
+  const [url, ...others] = info.urls || [];
+  const code = String(info.code || "");
+  const devices = info.devices || [];
+  const seen = (d) => (d.lastSeen ? `, last seen ${formatDateTime(d.lastSeen)}` : "");
+  el.innerHTML = `
+    <div class="hub-card">
+      <div class="flex items-center gap-2 mb-3">
+        <i data-lucide="smartphone" class="w-4 h-4 text-forest-700"></i>
+        <p class="text-[13px] font-bold text-ink">Use HomeOps on your phone</p>
+      </div>
+      ${url ? `
+      <ol class="hub-steps text-[13px]">
+        <li>Connect the phone to the same Wi-Fi as this PC.</li>
+        <li>Open <span class="hub-url">${escapeHtml(url)}</span> in Safari (iPhone) or Chrome (Android).</li>
+        <li>Type this code. It works once, for the next 10 minutes:<div class="hub-code mt-2">${escapeHtml(code.slice(0, 3))} ${escapeHtml(code.slice(3))}</div></li>
+        <li>Tap <b>Share → Add to Home Screen</b> so it opens like an app.</li>
+      </ol>
+      ${others.length ? `<p class="text-[12px] text-slate-500 mt-3">If that address doesn't open, try ${others.map((u) => `<span class="hub-url">${escapeHtml(u)}</span>`).join(" or ")}. If none open, allow Node.js through Windows Firewall on private networks.</p>` : `<p class="text-[12px] text-slate-500 mt-3">If it doesn't open, allow Node.js through Windows Firewall on private networks.</p>`}
+      ` : `<p class="text-[13px] text-slate-600">This PC isn't connected to a network right now, so phones can't reach it.</p>`}
+      <div class="border-t border-forest-100 mt-4 pt-3 flex items-center justify-between gap-3">
+        <p class="text-[12px] text-slate-600 min-w-0">${devices.length
+          ? `Connected: ${devices.map((d) => `${escapeHtml(d.name)}${escapeHtml(seen(d))}`).join("; ")}`
+          : "No phones connected yet."}</p>
+        ${devices.length ? `<button type="button" onclick="promptUnpairAll()" class="shrink-0 text-[12px] font-bold text-rose-700">Disconnect all</button>` : ""}
+      </div>
+    </div>`;
+  if (typeof lucide !== "undefined") lucide.createIcons();
+}
+
+function promptUnpairAll() {
+  closeSheets();
+  openConfirmModal({
+    title: "Disconnect all phones?",
+    message: "Connected phones will need a new code to use HomeOps again. Your records stay on this PC.",
+    color: "rose",
+    confirmText: "Disconnect",
+    onConfirm: async () => {
+      try {
+        await localDb.unpairAll();
+        showToast("Phones disconnected.", "warning");
+      } catch (err) {
+        showToast(err.message || "Couldn't disconnect the phones.", "danger");
+      }
+    },
+  });
+}
+
+function escapeHtml(v) {
+  return String(v == null ? "" : v).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+}
+
 async function refreshDataSummary() {
+  const h = localDb.hub;
+  if (h.on) {
+    try { await localDb.sync(); } catch (_) {}
+    const intro = document.getElementById("data-intro");
+    if (intro) {
+      intro.textContent = h.local
+        ? "Your records are kept on this PC and shared with the phones you connect. The PC also keeps a daily copy for two weeks; download a backup now and then to keep one somewhere else too."
+        : "Your records are kept on your PC and shared with this phone. Download a backup now and then to keep a copy somewhere else too.";
+    }
+    const where = document.getElementById("data-where");
+    if (where) where.textContent = h.local ? "Stored on this PC" : `Stored on your PC${h.pcName ? ` (${h.pcName})` : ""}`;
+    const icon = document.getElementById("data-where-icon");
+    if (icon && icon.getAttribute("data-lucide") !== "monitor") {
+      icon.outerHTML = '<i id="data-where-icon" data-lucide="monitor" class="w-5 h-5"></i>';
+      if (typeof lucide !== "undefined") lucide.createIcons();
+    }
+    const note = document.getElementById("data-restore-note");
+    if (note) note.textContent = "Restoring replaces the records on the PC with the backup, for every connected device. Backups made on a phone or another computer work too.";
+    const erase = document.getElementById("data-erase-label");
+    if (erase) erase.textContent = h.local ? "Erase all data on this PC" : "Erase all data on your PC";
+  }
+
   const counts = localDb.counts();
   const records =
     counts.expense_ledger + counts.groceries + counts.recurring_bills + counts.transport_expenses +
@@ -232,9 +438,26 @@ async function refreshDataSummary() {
 function openDataSheet() {
   openSheet("data-sheet");
   refreshDataSummary();
+  renderHubPanel();
+  // On the PC, keep the code and the connected phones current while it's open
+  clearInterval(hubPanelTimer);
+  if (localDb.hub.on && localDb.hub.local) {
+    hubPanelTimer = setInterval(() => {
+      if (isDataSheetOpen()) renderHubPanel();
+      else clearInterval(hubPanelTimer);
+    }, 5000);
+  }
 }
 
 async function downloadBackup() {
+  if (localDb.hub.on) {
+    try {
+      await localDb.sync();
+    } catch (err) {
+      showToast(err.message || "Couldn't reach your PC.", "danger");
+      return;
+    }
+  }
   const payload = localDb.exportAll();
   const stamp = formatLocalDate(new Date());
   const fileName = `homeops-backup-${stamp}.json`;
@@ -284,7 +507,7 @@ function handleRestoreFile(input) {
     closeSheets();
     openConfirmModal({
       title: "Restore this backup?",
-      message: `Everything currently on this device will be replaced with the backup${when}. This can't be undone.`,
+      message: `Everything currently stored ${whereRecordsLive()} will be replaced with the backup${when}${localDb.hub.on ? ", for every connected device" : ""}. This can't be undone.`,
       color: "amber",
       onConfirm: async () => {
         try {
@@ -307,13 +530,13 @@ function promptEraseAllData() {
   closeSheets();
   openConfirmModal({
     title: "Erase all data?",
-    message: "This deletes every record, wallet and pig profile stored on this device. Download a backup first if you might need them.",
+    message: `This deletes every record, wallet and pig profile stored ${whereRecordsLive()}${localDb.hub.on ? ", for every connected device" : ""}. Download a backup first if you might need them.`,
     color: "rose",
     onConfirm: async () => {
       await localDb.wipe();
       await reloadState();
       switchTab("dashboard");
-      showToast("All data erased from this device.", "warning");
+      showToast(`All data erased ${whereRecordsLive()}.`, "warning");
     },
   });
 }
@@ -358,3 +581,12 @@ Object.assign(window, {
   handleRestoreFile,
   promptEraseAllData,
 });
+
+// ---------- Installable app, opens without the server ----------
+// Browsers only allow this on https or on this computer (localhost / 127.0.0.1);
+// on a phone over plain http (Wi-Fi address) it is skipped and the app still works.
+if ("serviceWorker" in navigator && window.isSecureContext) {
+  window.addEventListener("load", () => {
+    navigator.serviceWorker.register("sw.js").catch((err) => console.warn("Offline mode is off:", err.message));
+  });
+}

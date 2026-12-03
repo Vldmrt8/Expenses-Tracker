@@ -176,6 +176,8 @@ function formatTimeAMPM(timeStr) {
 async function enforceAuthGuard() {
   try {
     await localDb.init();
+    // Served by the desktop app: connect to the PC first (phones pair once)
+    if (typeof runHubGate === "function") await runHubGate();
     currentUser = localDb.user;
     return true;
   } catch (err) {

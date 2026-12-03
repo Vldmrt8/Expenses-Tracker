@@ -1752,3 +1752,44 @@ input[type="search"]::-webkit-search-cancel-button {
   from { top: -4rem; }
   to { top: calc(100% - 4rem); }
 }
+
+/* ---------- PC hub (sync): connect-a-phone screen and the PC's phone card ---------- */
+@layer components {
+  .hub-gate {
+    @apply fixed inset-0 flex items-center justify-center overflow-y-auto bg-canvas px-5 py-10;
+    z-index: 950;
+  }
+  .hub-gate-card {
+    @apply w-full max-w-[400px];
+  }
+  .hub-gate-title {
+    @apply font-display text-[28px] leading-[1.1] font-bold text-ink;
+    letter-spacing: -0.02em;
+  }
+  .hub-steps {
+    @apply grid gap-2 text-[14px] text-slate-600 leading-snug;
+    counter-reset: hub-step;
+  }
+  .hub-steps li {
+    @apply relative pl-9;
+    counter-increment: hub-step;
+  }
+  .hub-steps li::before {
+    content: counter(hub-step);
+    @apply absolute left-0 top-[-1px] w-6 h-6 rounded-full bg-forest-100 text-forest-700 text-[12px] font-bold flex items-center justify-center;
+  }
+  .hub-code-input {
+    @apply h-16 text-center font-display text-[30px] font-bold tracking-[0.25em] bg-white;
+    font-variant-numeric: tabular-nums;
+  }
+  .hub-card {
+    @apply rounded-2xl border border-forest-100 bg-forest-50 p-4;
+  }
+  .hub-code {
+    @apply font-display text-[34px] leading-none font-bold text-forest-800 tracking-[0.12em];
+    font-variant-numeric: tabular-nums;
+  }
+  .hub-url {
+    @apply inline-block rounded-lg bg-white px-2 py-1 font-semibold text-ink text-[13px] break-all select-all;
+  }
+}

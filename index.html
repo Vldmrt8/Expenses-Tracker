@@ -392,13 +392,15 @@
           <button onclick="closeSheets()" class="w-9 h-9 rounded-full bg-canvas flex items-center justify-center text-slate-500" aria-label="Close"><i data-lucide="x" class="w-4 h-4"></i></button>
         </div></div>
         <div class="sheet-body">
-        <p class="text-[13px] text-slate-500 leading-relaxed mb-4">Everything is saved on this device only. Download a backup now and then so you can restore it if you clear the app or change phones.</p>
+        <p id="data-intro" class="text-[13px] text-slate-500 leading-relaxed mb-4">Everything is saved on this device only. Download a backup now and then so you can restore it if you clear the app or change phones.</p>
+
+        <div id="hub-panel" class="hidden mb-4"></div>
 
         <div class="rounded-2xl bg-canvas p-4 mb-4">
           <div class="flex items-center gap-3">
-            <span class="w-10 h-10 rounded-xl bg-white text-forest-700 flex items-center justify-center"><i data-lucide="smartphone" class="w-5 h-5"></i></span>
+            <span class="w-10 h-10 rounded-xl bg-white text-forest-700 flex items-center justify-center"><i id="data-where-icon" data-lucide="smartphone" class="w-5 h-5"></i></span>
             <div class="flex-1 min-w-0">
-              <p class="text-[13px] font-bold text-ink">Stored on this device</p>
+              <p id="data-where" class="text-[13px] font-bold text-ink">Stored on this device</p>
               <p id="data-summary" class="text-[12px] text-slate-500 truncate">—</p>
             </div>
           </div>
@@ -410,11 +412,39 @@
           <button onclick="document.getElementById('restore-file-input').click()" class="btn-secondary w-full"><i data-lucide="upload" class="w-4 h-4"></i><span>Restore from backup</span></button>
           <input type="file" id="restore-file-input" accept="application/json,.json" class="hidden" onchange="handleRestoreFile(this)" />
         </div>
-        <p class="text-[12px] text-slate-500 mt-3 leading-relaxed">Restoring replaces what's on this device with the backup. Backups from the old online version (made with <span class="font-semibold">tools/cloud-export.html</span>) work too.</p>
+        <p id="data-restore-note" class="text-[12px] text-slate-500 mt-3 leading-relaxed">Restoring replaces what's on this device with the backup. Backups from the old online version (made with <span class="font-semibold">tools/cloud-export.html</span>) work too.</p>
 
         <div class="border-t border-slate-100 mt-5 pt-4">
-          <button onclick="promptEraseAllData()" class="btn-danger-soft w-full"><i data-lucide="trash-2" class="w-4 h-4"></i><span>Erase all data on this device</span></button>
+          <button onclick="promptEraseAllData()" class="btn-danger-soft w-full"><i data-lucide="trash-2" class="w-4 h-4"></i><span id="data-erase-label">Erase all data on this device</span></button>
         </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- PC HUB: connect a phone / PC can't be reached (sync, see local-db.js) -->
+    <div id="hub-gate" class="hub-gate hidden" role="dialog" aria-modal="true" aria-labelledby="hub-gate-title">
+      <div class="hub-gate-card">
+        <img src="assets/img/icon-192.png" alt="" class="w-14 h-14 rounded-2xl mb-5" />
+        <div id="hub-gate-pair" class="hidden">
+          <h2 id="hub-gate-title" class="hub-gate-title">Connect to HomeOps on your PC</h2>
+          <p class="text-[14px] text-slate-500 leading-relaxed mt-2">Your records are kept on your PC, so this phone and the PC always show the same thing.</p>
+          <ol class="hub-steps mt-4">
+            <li>On the PC, open <b>HomeOps</b> and tap <b>Backup &amp; data</b>.</li>
+            <li>Type the 6-digit code shown under <b>Use HomeOps on your phone</b>.</li>
+          </ol>
+          <form onsubmit="submitHubCode(event)" class="mt-5" novalidate>
+            <label class="f-field"><span class="sr-only">Pairing code</span>
+              <input id="hub-code" class="f-input hub-code-input" inputmode="numeric" autocomplete="one-time-code" maxlength="7" placeholder="000 000" aria-describedby="hub-code-error" />
+            </label>
+            <p id="hub-code-error" class="form-error hidden mt-3" role="alert"></p>
+            <button id="hub-code-submit" type="submit" class="btn-primary w-full mt-4"><i data-lucide="link" class="w-4 h-4 text-mint-400"></i><span>Connect</span></button>
+          </form>
+        </div>
+        <div id="hub-gate-down" class="hidden">
+          <h2 class="hub-gate-title">Can't reach your PC</h2>
+          <p id="hub-gate-down-msg" class="text-[14px] text-slate-500 leading-relaxed mt-2">HomeOps keeps your records on your PC. Make sure the PC is on, HomeOps is running (its icon is in the tray, near the clock), and this phone is on the same Wi-Fi.</p>
+          <p class="text-[13px] text-slate-500 mt-3">Trying again every few seconds…</p>
+          <button onclick="retryHubNow(this)" class="btn-secondary w-full mt-5"><i data-lucide="refresh-cw" class="w-4 h-4"></i><span>Try now</span></button>
         </div>
       </div>
     </div>
