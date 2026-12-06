@@ -17,6 +17,17 @@
  * the records. The PC window and every connected phone see the same data,
  * IDs are handed out in one place, and nothing has to be merged. Records
  * already on a device stay in its own storage, untouched, while it uses the PC.
+ *
+ * iPhone app sync with the PC (offline first): the app keeps its own records and
+ * a list of every row it changed (the "outbox": row before / row after). When
+ * the PC can be reached, it sends that list to /api/sync; the PC applies it
+ * with applyChanges() and answers with its full copy, which the phone takes,
+ * re-applying anything it saved while the request was on its way.
+ *   - Rows the phone creates get large unique ids (>= BIG_ID), so they never
+ *     clash with the PC's own 1, 2, 3… ids.
+ *   - Edits are merged field by field (the newest edit wins); a wallet balance
+ *     is merged by adding the change, so money moved on both sides adds up.
+ *   - Every batch has an id the PC remembers, so a resend is never applied twice.
  */
 (function () {
   "use strict";
@@ -48,6 +59,15 @@
     id: "local-user",
     email: "Saved on this device",
   });
+
+  // Ids from this number up are unique ids made by a syncing phone; the
+  // ordinary 1, 2, 3… counter ignores them.
+  const BIG_ID = 1e14;
+  let lastUid = 0;
+  function uniqueId() {
+    lastUid = Math.max(lastUid + 1, Date.now() * 1000 + Math.floor(Math.random() * 100));
+    return lastUid;
+  }
 
   // ---------- low-level persistence ----------
   let idb = null;
@@ -128,7 +148,7 @@
     let max = 0;
     for (const r of cache[name]) {
       const n = Number(r.id);
-      if (Number.isFinite(n) && n > max) max = n;
+      if (Number.isFinite(n) && n < BIG_ID && n > max) max = n;
     }
     seq[name] = max + 1;
   }
@@ -327,10 +347,10 @@
 
     _newRow(input) {
       const row = clone(input) || {};
-      if (row.id === undefined || row.id === null || row.id === "") row.id = seq[this.table]++;
+      if (row.id === undefined || row.id === null || row.id === "") row.id = link.on ? uniqueId() : seq[this.table]++;
       else {
         const n = Number(row.id);
-        if (Number.isFinite(n) && n >= seq[this.table]) seq[this.table] = n + 1;
+        if (Number.isFinite(n) && n < BIG_ID && n >= seq[this.table]) seq[this.table] = n + 1;
       }
       if (!row.created_at) row.created_at = new Date().toISOString();
       if (row.user_id === undefined) row.user_id = LOCAL_USER.id;
@@ -350,13 +370,16 @@
         }
 
         let affected = [];
+        const befores = []; // row before each change (null = new row), for sync
 
         if (this.action === "insert") {
           affected = this.payload.map((p) => this._newRow(p));
           rows.push(...affected);
+          affected.forEach(() => befores.push(null));
         } else if (this.action === "update") {
           for (const r of rows) {
             if (this._matches(r)) {
+              if (link.on) befores.push(clone(r));
               Object.assign(r, clone(this.payload));
               r.updated_at = new Date().toISOString();
               affected.push(r);
@@ -367,6 +390,7 @@
           for (const p of this.payload) {
             const existing = rows.find((r) => keys.every((k) => s(r[k]) === s(p[k] === undefined && k === "user_id" ? LOCAL_USER.id : p[k])));
             if (existing) {
+              if (link.on) befores.push(clone(existing));
               Object.assign(existing, clone(p));
               existing.updated_at = new Date().toISOString();
               affected.push(existing);
@@ -374,6 +398,7 @@
               const nr = this._newRow(p);
               rows.push(nr);
               affected.push(nr);
+              befores.push(null);
             }
           }
         } else if (this.action === "delete") {
@@ -383,7 +408,12 @@
         }
 
         if (affected.length) {
+          if (link.on) {
+            if (this.action === "delete") affected.forEach((r) => addChange(t, r.id, clone(r), null));
+            else affected.forEach((r, i) => addChange(t, r.id, befores[i] || null, clone(r)));
+          }
           await writeTable(t);
+          if (link.on) await outboxChanged();
           emit(t, this.action);
         }
 
@@ -427,6 +457,10 @@
   const HUB_TOKEN = "homeops:hubToken"; // this phone's pass, from pairing
   const DOWN_MSG =
     "Can't reach HomeOps on your PC, so nothing was saved. Check that the PC is on, HomeOps is running, and this device is on the same Wi-Fi.";
+  // The PC's server loads the database code once, when it starts: after an update it
+  // doesn't know new tables (or /api/sync) until HomeOps is restarted there.
+  const OUTDATED_MSG =
+    'HomeOps on your PC is still running the older version, so this wasn\'t saved. On the PC, right-click the HomeOps icon near the clock, choose "Stop HomeOps and quit", then open HomeOps again from the Desktop icon.';
   const hub = { on: false, state: "off", local: false, pcName: "", rev: null, token: null, timer: null, refreshing: null };
   const hubListeners = new Set();
 
@@ -467,6 +501,7 @@
       setHubState("pair");
       throw new Error("This device isn't connected to your PC any more. Connect it again with a new code.");
     }
+    if (res.status === 400 && json && json.error === "Unknown table.") throw new Error(OUTDATED_MSG);
     if (!res.ok) throw new Error((json && json.error) || `HomeOps on your PC answered with an error (${res.status}).`);
     return json || {};
   }
@@ -590,6 +625,245 @@
     }
   }
 
+  // ---------- merging changes from another device (PC hub and phone) ----------
+  // Rows that mean "the same thing" even with different ids: a second copy
+  // made on another device is folded into the first.
+  const NATURAL_KEYS = {
+    system_settings: { keys: ["user_id", "key"], merge: true },
+    feed_consumption_logs: { keys: ["pig_id", "date", "meal_label"], only: (r) => r.meal_label === "Daily Quota" },
+  };
+  const sameValue = (a, b) => JSON.stringify(a === undefined ? null : a) === JSON.stringify(b === undefined ? null : b);
+
+  /** Applies [{ t, id, before, after }] to the records; returns the tables it changed. */
+  function applyChanges(list) {
+    const touched = new Set();
+    for (const ch of Array.isArray(list) ? list : []) {
+      if (!ch || !TABLES.includes(ch.t) || ch.id === undefined || ch.id === null) continue;
+      const rows = cache[ch.t] || (cache[ch.t] = []);
+      const idx = rows.findIndex((r) => s(r.id) === s(ch.id));
+      const after = ch.after && typeof ch.after === "object" ? ch.after : null;
+      const before = ch.before && typeof ch.before === "object" ? ch.before : null;
+
+      if (!after) {
+        if (idx >= 0) {
+          rows.splice(idx, 1);
+          touched.add(ch.t);
+        }
+        continue;
+      }
+      if (!before) {
+        if (idx >= 0) Object.assign(rows[idx], clone(after));
+        else {
+          const nat = NATURAL_KEYS[ch.t];
+          const dup = nat && (!nat.only || nat.only(after))
+            ? rows.find((r) => (!nat.only || nat.only(r)) && nat.keys.every((k) => s(r[k]) === s(after[k])))
+            : null;
+          if (dup) {
+            if (!nat.merge) continue;
+            const keepId = dup.id;
+            Object.assign(dup, clone(after));
+            dup.id = keepId;
+          } else rows.push(clone(after));
+        }
+        touched.add(ch.t);
+        continue;
+      }
+      if (idx < 0) continue; // deleted on the other side: that wins
+      const row = rows[idx];
+      new Set([...Object.keys(before), ...Object.keys(after)]).forEach((k) => {
+        if (k === "id" || sameValue(before[k], after[k])) return;
+        if (ch.t === "accounts" && k === "balance") {
+          row.balance = Math.round((Number(row.balance || 0) + Number(after.balance || 0) - Number(before.balance || 0)) * 100) / 100;
+        } else if (after[k] === undefined) delete row[k];
+        else row[k] = clone(after[k]);
+      });
+      touched.add(ch.t);
+    }
+    touched.forEach((t) => recomputeSeq(t));
+    return [...touched];
+  }
+
+  // ---------- iPhone app: sync with the PC ----------
+  const LINK_FILE = "sync_link";
+  const OUTBOX_FILE = "sync_outbox";
+  const OFFLINE_MSG = "Can't reach HomeOps on your PC. Check that the PC is on, HomeOps is running there, and this phone is on the same Wi-Fi.";
+  const link = { on: false, url: "", token: "", pcName: "", lastRev: null, lastSync: null, state: "off", error: "", busy: null, timer: null, soon: null, pending: null };
+  const outbox = { inflight: null, pending: [] };
+  const linkListeners = new Set();
+
+  function setLinkState(state) {
+    link.state = state;
+    linkListeners.forEach((fn) => {
+      try { fn(LocalDB.link); } catch (_) {}
+    });
+  }
+
+  async function writeValue(name, value) {
+    await nativeBridge().postMessage({ op: "write", table: name, data: JSON.stringify(value === undefined ? null : value) });
+  }
+  async function readValue(name) {
+    try {
+      const text = await nativeBridge().postMessage({ op: "read", table: name });
+      return text ? JSON.parse(text) : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function addChange(t, id, before, after) {
+    const c = outbox.pending.find((x) => x.t === t && s(x.id) === s(id));
+    if (!c) outbox.pending.push({ t, id, before, after });
+    else if (c.before === null && after === null) outbox.pending.splice(outbox.pending.indexOf(c), 1); // made and removed offline
+    else c.after = after; // keep the oldest "before"
+  }
+
+  async function saveOutbox() {
+    await writeValue(OUTBOX_FILE, outbox);
+  }
+  async function saveLink() {
+    await writeValue(LINK_FILE, link.on ? { url: link.url, token: link.token, pcName: link.pcName, lastRev: link.lastRev, lastSync: link.lastSync } : null);
+  }
+
+  async function outboxChanged() {
+    await saveOutbox();
+    if (link.state !== "syncing") setLinkState(link.state === "unpaired" ? "unpaired" : "waiting");
+    syncSoon(1500);
+  }
+
+  function waitingCount() {
+    return outbox.pending.length + (outbox.inflight ? outbox.inflight.changes.length : 0);
+  }
+
+  // "192.168.1.5:5180", "http://192.168.1.5:5180/" → "http://192.168.1.5:5180"
+  function normalizeAddress(text) {
+    let a = String(text || "").trim().replace(/\s+/g, "");
+    if (!a) return "";
+    if (!/^https?:\/\//i.test(a)) a = "http://" + a;
+    try {
+      const u = new URL(a);
+      return `${u.protocol}//${u.hostname}:${u.port || "5180"}`;
+    } catch (_) {
+      return "";
+    }
+  }
+
+  // Requests go through the app (NativeBridge "http"), not the page, so the
+  // web view's cross-site rules don't apply.
+  async function pcRequest(base, token, path, body, timeout = 10000) {
+    const headers = { "X-HomeOps": "1" };
+    if (token) headers.Authorization = "Bearer " + token;
+    const msg = { op: "http", url: base + path, method: body === undefined ? "GET" : "POST", headers, timeout };
+    if (body !== undefined) {
+      headers["Content-Type"] = "application/json";
+      msg.body = JSON.stringify(body);
+    }
+    let r;
+    try {
+      r = await nativeBridge().postMessage(msg);
+    } catch (_) {
+      throw Object.assign(new Error(OFFLINE_MSG), { offline: true });
+    }
+    let json = null;
+    try { json = JSON.parse((r && r.body) || "null"); } catch (_) {}
+    const status = Number(r && r.status) || 0;
+    if (status === 401) throw Object.assign(new Error("Your PC doesn't recognize this phone any more. Connect it again with a new code."), { unpaired: true });
+    if (status === 403 && json && json.error === "Forbidden.") throw new Error("Your PC refused the connection. Use the address shown in HomeOps on the PC.");
+    if ((status === 404 && path === "/api/sync") || (status === 400 && json && json.error === "Unknown table.")) throw new Error(OUTDATED_MSG.replace("so this wasn't saved", "so it can't sync yet"));
+    if (status < 200 || status >= 300) throw new Error((json && json.error) || `HomeOps on your PC answered with an error (${status}).`);
+    return json || {};
+  }
+
+  /** Replaces the records with the PC's, then re-applies changes still waiting to be sent. */
+  async function takeSnapshot(tables) {
+    const old = {};
+    for (const t of TABLES) {
+      old[t] = JSON.stringify(cache[t] || []);
+      cache[t] = Array.isArray(tables && tables[t]) ? tables[t] : [];
+      recomputeSeq(t);
+    }
+    applyChanges(outbox.pending);
+    let changed = false;
+    for (const t of TABLES) {
+      if (old[t] === JSON.stringify(cache[t])) continue;
+      changed = true;
+      await writeTable(t);
+    }
+    return changed;
+  }
+
+  async function syncNow({ timeout = 10000 } = {}) {
+    if (!link.on) return false;
+    if (link.busy) return link.busy;
+    link.busy = (async () => {
+      setLinkState("syncing");
+      try {
+        if (!outbox.inflight && outbox.pending.length) {
+          outbox.inflight = { batch: `b${uniqueId()}${Math.random().toString(36).slice(2, 8)}`, changes: outbox.pending };
+          outbox.pending = [];
+          await saveOutbox();
+        }
+        const sending = outbox.inflight;
+        const r = await pcRequest(link.url, link.token, "/api/sync", { batch: sending ? sending.batch : null, changes: sending ? sending.changes : [], since: link.lastRev }, timeout);
+        if (sending) outbox.inflight = null;
+        let changed = false;
+        if (!r.same) changed = await takeSnapshot(r.tables);
+        link.lastRev = r.rev;
+        link.lastSync = Date.now();
+        link.error = "";
+        if (r.pc) link.pcName = r.pc;
+        await saveOutbox();
+        await saveLink();
+        setLinkState(outbox.pending.length ? "waiting" : "synced");
+        if (changed) emit("*", "sync");
+        if (outbox.pending.length) syncSoon(300);
+        return true;
+      } catch (err) {
+        link.error = err.message || OFFLINE_MSG;
+        setLinkState(err.unpaired ? "unpaired" : err.offline ? "offline" : "error");
+        return false;
+      } finally {
+        link.busy = null;
+      }
+    })();
+    return link.busy;
+  }
+
+  function syncSoon(ms) {
+    if (!link.on) return;
+    clearTimeout(link.soon);
+    link.soon = setTimeout(() => syncNow().catch(() => {}), ms);
+  }
+
+  function visible() {
+    return typeof document === "undefined" || document.visibilityState !== "hidden";
+  }
+
+  function onWake() {
+    if (link.on && visible()) syncSoon(200);
+  }
+
+  function startLinkWatch() {
+    if (link.timer) return;
+    // Every 15 seconds while the app is open (a quick "anything new?" when nothing is waiting)
+    link.timer = setInterval(() => {
+      if (link.on && visible()) syncNow().catch(() => {});
+    }, 15000);
+    if (typeof document !== "undefined") document.addEventListener("visibilitychange", onWake);
+    if (typeof window.addEventListener === "function") window.addEventListener("online", onWake);
+  }
+
+  function stopLinkWatch() {
+    clearInterval(link.timer);
+    clearTimeout(link.soon);
+    link.timer = null;
+    if (typeof document !== "undefined") document.removeEventListener("visibilitychange", onWake);
+    if (typeof window.removeEventListener === "function") window.removeEventListener("online", onWake);
+  }
+
+  function countRecords(tables) {
+    return TABLES.filter((t) => t !== "system_settings").reduce((n, t) => n + ((tables && tables[t]) || []).length, 0);
+  }
+
   function deviceName() {
     const ua = (typeof navigator !== "undefined" && navigator.userAgent) || "";
     if (/iPhone/.test(ua)) return "iPhone";
@@ -625,6 +899,17 @@
         for (const t of TABLES) {
           cache[t] = (await readTable(t)) || [];
           recomputeSeq(t);
+        }
+        const saved = await readValue(LINK_FILE);
+        if (saved && saved.url && saved.token) {
+          Object.assign(link, { on: true, url: saved.url, token: saved.token, pcName: saved.pcName || "", lastRev: saved.lastRev ?? null, lastSync: saved.lastSync || null, state: "waiting" });
+          const box = await readValue(OUTBOX_FILE);
+          if (box) {
+            outbox.inflight = box.inflight || null;
+            outbox.pending = Array.isArray(box.pending) ? box.pending : [];
+          }
+          startLinkWatch();
+          syncSoon(400); // in the background: the app opens at once, even away from home
         }
         return this;
       }
@@ -672,6 +957,80 @@
       } catch (_) {
         return null;
       }
+    },
+
+    // ---------- iPhone app: sync with the PC ----------
+    // { on, state: "off" | "syncing" | "synced" | "waiting" | "offline" | "error" | "unpaired",
+    //   pcName, address, lastSync (ms), waiting (changes not sent yet), error }
+    get link() {
+      return { on: link.on, state: link.on ? link.state : "off", pcName: link.pcName, address: link.url.replace(/^https?:\/\//, ""), lastSync: link.lastSync, waiting: waitingCount(), error: link.error };
+    },
+
+    onLinkState(fn) {
+      linkListeners.add(fn);
+      return () => linkListeners.delete(fn);
+    },
+
+    /** Step 1: pair with the code shown on the PC and look at both sides' records. */
+    async linkStart(address, code) {
+      if (backend !== "native") throw new Error("Syncing with the PC is for the HomeOps iPhone app.");
+      const url = normalizeAddress(address);
+      if (!url) throw new Error("Type the address shown on your PC, like 192.168.1.5:5180.");
+      let token;
+      try {
+        ({ token } = await pcRequest(url, "", "/api/pair", { code: String(code || "").replace(/\D/g, ""), name: "iPhone app" }, 12000));
+      } catch (err) {
+        if (err.offline) throw new Error(`Can't reach ${url.replace(/^https?:\/\//, "")}. Check the address, that HomeOps is running on the PC, and that this phone is on the same Wi-Fi. If the iPhone asked about Local Network access, tap Allow and try again.`);
+        throw err;
+      }
+      const hello = await pcRequest(url, token, "/api/hello", undefined, 8000).catch(() => ({}));
+      const snap = await pcRequest(url, token, "/api/sync", { batch: null, changes: [], since: null }, 30000);
+      link.pending = { url, token, pcName: (hello && hello.pc) || snap.pc || "", snap };
+      return { pcName: link.pending.pcName, pcRecords: countRecords(snap.tables), phoneRecords: countRecords(cache) };
+    },
+
+    /** Step 2: keep the PC's records ("pc") or this phone's ("phone"), then stay in sync. */
+    async linkFinish(keep) {
+      const p = link.pending;
+      if (!p) throw new Error("Start again: type the address and a new code.");
+      let snap = p.snap;
+      if (keep === "phone") {
+        const r = await pcRequest(p.url, p.token, "/api/import", { json: this.exportAll(), mode: "replace" }, 60000);
+        snap = { rev: r.rev, tables: r.tables };
+      }
+      outbox.inflight = null;
+      outbox.pending = [];
+      Object.assign(link, { on: true, url: p.url, token: p.token, pcName: p.pcName, lastRev: snap.rev, lastSync: Date.now(), error: "", pending: null });
+      await takeSnapshot(snap.tables);
+      await saveOutbox();
+      await saveLink();
+      startLinkWatch();
+      setLinkState("synced");
+      emit("*", "sync");
+      return true;
+    },
+
+    /** Stop syncing. The records stay on this phone; changes not sent yet stay only here. */
+    async unlink() {
+      stopLinkWatch();
+      Object.assign(link, { on: false, url: "", token: "", pcName: "", lastRev: null, lastSync: null, error: "", pending: null });
+      outbox.inflight = null;
+      outbox.pending = [];
+      if (backend === "native") {
+        await writeValue(LINK_FILE, null);
+        await saveOutbox();
+      }
+      setLinkState("off");
+    },
+
+    /** Send waiting changes and fetch the PC's now. Resolves true when it worked. */
+    syncNow() {
+      return syncNow();
+    },
+
+    // The PC hub applies a phone's changes with this (scripts/hub.js)
+    applyChanges(list) {
+      return applyChanges(list);
     },
 
     // iPhone app: hand a file to the iOS share sheet (Save to Files, AirDrop, Messenger…).
@@ -771,6 +1130,18 @@
      * (e.g. the cloud export tool's output).
      */
     async importAll(json, { mode = "replace" } = {}) {
+      if (link.on) {
+        // Restoring on a syncing phone restores the PC too (or the next sync would undo it)
+        const r = await pcRequest(link.url, link.token, "/api/import", { json, mode }, 60000);
+        outbox.inflight = null;
+        outbox.pending = [];
+        link.lastRev = r.rev;
+        await takeSnapshot(r.tables);
+        await saveOutbox();
+        await saveLink();
+        emit("*", "import");
+        return r.count;
+      }
       if (hub.on) {
         const r = await api("/api/import", { method: "POST", body: { json, mode }, timeout: 60000 });
         applySnapshot(r);
@@ -803,6 +1174,17 @@
     },
 
     async wipe() {
+      if (link.on) {
+        const r = await pcRequest(link.url, link.token, "/api/wipe", {}, 30000);
+        outbox.inflight = null;
+        outbox.pending = [];
+        link.lastRev = r.rev;
+        await takeSnapshot(r.tables);
+        await saveOutbox();
+        await saveLink();
+        emit("*", "wipe");
+        return;
+      }
       if (hub.on) {
         applySnapshot(await api("/api/wipe", { method: "POST", body: {} }));
         emit("*", "wipe");

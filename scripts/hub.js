@@ -17,6 +17,12 @@
  *     on the PC clears them.
  * Every /api request must carry the X-HomeOps header and an IP-address or
  * localhost Host, so other websites open in a browser can't call it.
+ *
+ * The iPhone app keeps its own records and syncs with POST /api/sync
+ * { batch, changes, since }: the PC applies the phone's changes (merged with
+ * LocalDB.applyChanges, see local-db.js) and answers with its full copy, or
+ * { same: true } when nothing changed since revision `since`. Batch ids already
+ * applied are remembered (in the data file), so a resent batch isn't applied twice.
  */
 const fs = require("fs");
 const path = require("path");
@@ -33,6 +39,7 @@ const CODE_MINUTES = 10;
 const MAX_TRIES = 5;
 const KEEP_BACKUPS = 14;
 const MAX_BODY = 25 * 1024 * 1024;
+const KEEP_BATCHES = 500;
 
 module.exports = async function createHub({ root, dataDir, port }) {
   const backupsDir = path.join(dataDir, "backups");
@@ -49,9 +56,11 @@ module.exports = async function createHub({ root, dataDir, port }) {
   await db.init({ server: true });
 
   let rev = 0;
+  let batches = []; // ids of phone sync batches already applied (newest last)
   if (fs.existsSync(DATA)) {
     const saved = JSON.parse(fs.readFileSync(DATA, "utf8"));
     rev = Number(saved.rev) || 0;
+    if (Array.isArray(saved.syncBatches)) batches = saved.syncBatches.slice(-KEEP_BATCHES);
     if (saved.tables) await db.importAll(saved, { mode: "replace" });
   }
 
@@ -78,6 +87,7 @@ module.exports = async function createHub({ root, dataDir, port }) {
     keepDailyCopy();
     const snap = db.exportAll();
     snap.rev = rev;
+    snap.syncBatches = batches;
     fs.writeFileSync(DATA + ".tmp", JSON.stringify(snap));
     fs.renameSync(DATA + ".tmp", DATA);
   }
@@ -245,6 +255,26 @@ module.exports = async function createHub({ root, dataDir, port }) {
         const didWrite = wrote;
         if (didWrite) changed();
         return { result, wrote: didWrite, rev, prevRev };
+      });
+    }
+
+    if (urlPath === "/api/sync" && post) {
+      const body = await readBody(req);
+      if (dev && Date.now() - Date.parse(dev.lastSeen || 0) > 60 * 1000) {
+        dev.lastSeen = new Date().toISOString();
+        saveDevices();
+      }
+      return serial(async () => {
+        const changes = Array.isArray(body.changes) ? body.changes : [];
+        const batch = typeof body.batch === "string" ? body.batch.slice(0, 80) : "";
+        const seen = !!batch && batches.includes(batch);
+        if (changes.length && !seen) {
+          const touched = db.applyChanges(changes);
+          if (batch) batches = batches.concat(batch).slice(-KEEP_BATCHES);
+          if (touched.length || batch) changed();
+        }
+        if (body.since !== null && body.since !== undefined && Number(body.since) === rev) return { same: true, rev, pc: os.hostname() };
+        return { ...snapshot(), pc: os.hostname() };
       });
     }
 

@@ -250,20 +250,30 @@ function onHubState(state) {
   }
 }
 
+// Another device saved: reload what's on screen
+function reloadAfterSync({ op }) {
+  if (op !== "sync") return;
+  clearTimeout(hubSyncTimer);
+  hubSyncTimer = setTimeout(() => {
+    if (currentUser) reloadState();
+    if (isDataSheetOpen()) refreshDataSummary();
+  }, 150);
+}
+
 // Called once at startup, before the records are loaded
 async function runHubGate() {
   const h = localDb.hub;
+  if (localDb.native) {
+    // iPhone app: records synced from the PC arrive in the background
+    localDb.onChange(reloadAfterSync);
+    localDb.onLinkState(() => {
+      // Don't redraw the connect form while it's being typed in
+      if (isDataSheetOpen() && (localDb.link.on || !document.getElementById("link-address"))) renderHubPanel();
+    });
+  }
   if (!h.on) return;
   localDb.onHubState(onHubState);
-  // Another device saved: reload what's on screen
-  localDb.onChange(({ op }) => {
-    if (op !== "sync") return;
-    clearTimeout(hubSyncTimer);
-    hubSyncTimer = setTimeout(() => {
-      if (currentUser) reloadState();
-      if (isDataSheetOpen()) refreshDataSummary();
-    }, 150);
-  });
+  localDb.onChange(reloadAfterSync);
   if (h.state === "ready") return;
   showHubGate(h.state);
   await new Promise((resolve) => hubGateWaiters.push(resolve));
@@ -311,6 +321,7 @@ function isDataSheetOpen() {
 }
 
 function whereRecordsLive() {
+  if (localDb.link.on) return "on this phone and your PC";
   const h = localDb.hub;
   if (!h.on) return "on this device";
   return h.local ? "on this PC" : "on your PC";
@@ -319,6 +330,7 @@ function whereRecordsLive() {
 async function renderHubPanel() {
   const el = document.getElementById("hub-panel");
   if (!el) return;
+  if (localDb.native) return renderLinkPanel(el);
   const h = localDb.hub;
   if (!h.on) {
     el.classList.add("hidden");
@@ -363,6 +375,7 @@ async function renderHubPanel() {
         <li>Type this code. It works once, for the next 10 minutes:<div class="hub-code mt-2">${escapeHtml(code.slice(0, 3))} ${escapeHtml(code.slice(3))}</div></li>
         <li>Tap <b>Share → Add to Home Screen</b> so it opens like an app.</li>
       </ol>
+      <p class="text-[12px] text-slate-600 mt-3 leading-relaxed">Using the <b>HomeOps iPhone app</b>? In the app, open <b>Backup &amp; data → Sync with your PC</b> and type <span class="hub-url">${escapeHtml(url.replace(/^https?:\/\//, ""))}</span> and the code above. It works offline and catches up whenever it's on this Wi-Fi.</p>
       ${others.length ? `<p class="text-[12px] text-slate-500 mt-3">If that address doesn't open, try ${others.map((u) => `<span class="hub-url">${escapeHtml(u)}</span>`).join(" or ")}. If none open, allow Node.js through Windows Firewall on private networks.</p>` : `<p class="text-[12px] text-slate-500 mt-3">If it doesn't open, allow Node.js through Windows Firewall on private networks.</p>`}
       ` : `<p class="text-[13px] text-slate-600">This PC isn't connected to a network right now, so phones can't reach it.</p>`}
       <div class="border-t border-forest-100 mt-4 pt-3 flex items-center justify-between gap-3">
@@ -373,6 +386,180 @@ async function renderHubPanel() {
       </div>
     </div>`;
   if (typeof lucide !== "undefined") lucide.createIcons();
+}
+
+// ---------- iPhone app: sync with the PC (see local-db.js) ----------
+const LINK_ADDR_KEY = "homeops:linkAddress";
+let pendingLinkInfo = null;
+
+function linkAgo(ms) {
+  if (!ms) return "not yet";
+  const min = Math.round((Date.now() - ms) / 60000);
+  if (min < 1) return "just now";
+  if (min < 60) return `${min} min ago`;
+  return formatDateTime(ms);
+}
+
+function plural(n, word) {
+  return `${n} ${word}${n === 1 ? "" : "s"}`;
+}
+
+function renderLinkPanel(el) {
+  const k = localDb.link;
+  el.classList.remove("hidden");
+  if (!k.on) {
+    let last = "";
+    try { last = localStorage.getItem(LINK_ADDR_KEY) || ""; } catch (_) {}
+    el.innerHTML = `
+      <div class="hub-card">
+        <div class="flex items-center gap-2 mb-2">
+          <i data-lucide="refresh-cw" class="w-4 h-4 text-forest-700"></i>
+          <p class="text-[13px] font-bold text-ink">Sync with your PC</p>
+        </div>
+        <p class="text-[12.5px] text-slate-600 leading-relaxed">Keep this phone and HomeOps on your PC in step. The app keeps working anywhere, and what you log is sent to the PC whenever both are on the same Wi-Fi.</p>
+        <ol class="hub-steps text-[13px] mt-3">
+          <li>On the PC, open <b>HomeOps</b> and tap <b>Backup &amp; data</b>.</li>
+          <li>Type the address and the 6-digit code shown there.</li>
+        </ol>
+        <form onsubmit="submitLinkForm(event)" class="mt-4 grid gap-3" novalidate>
+          <label class="f-field"><span class="f-lbl">PC address</span>
+            <input id="link-address" class="f-input bg-white" inputmode="url" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="192.168.1.5:5180" value="${escapeHtml(last)}" /></label>
+          <label class="f-field"><span class="f-lbl">Code</span>
+            <input id="link-code" class="f-input hub-code-input" inputmode="numeric" autocomplete="one-time-code" maxlength="7" placeholder="000 000" /></label>
+          <p id="link-error" class="form-error hidden" role="alert"></p>
+          <button id="link-submit" type="submit" class="btn-primary w-full"><i data-lucide="link" class="w-4 h-4 text-mint-400"></i><span>Connect</span></button>
+        </form>
+      </div>`;
+    if (typeof lucide !== "undefined") lucide.createIcons();
+    return;
+  }
+
+  const pc = k.pcName ? escapeHtml(k.pcName) : "your PC";
+  const waiting = k.waiting ? plural(k.waiting, "change") : "";
+  const view = {
+    syncing: ["is-busy", "Syncing…", waiting ? `Sending ${waiting} to ${pc}.` : `Checking ${pc} for changes.`],
+    synced: ["is-ok", `In sync with ${pc}`, `Last synced ${linkAgo(k.lastSync)}. Changes made on either side show up here within about 15 seconds while the app is open.`],
+    waiting: ["is-busy", `${waiting || "Changes"} waiting to send`, `They go to ${pc} in a moment.`],
+    offline: ["is-off", `Can't reach ${pc} right now`, `${waiting ? `${waiting} will be sent` : "It catches up"} when this phone is on the same Wi-Fi as the PC and HomeOps is running there. Last synced ${linkAgo(k.lastSync)}.`],
+    error: ["is-bad", "Sync stopped", `${escapeHtml(k.error || "Something went wrong.")}${waiting ? ` ${waiting} are kept on this phone.` : ""}`],
+    unpaired: ["is-bad", `${pc} doesn't recognize this phone any more`, `Someone chose "Disconnect all" on the PC. Connect again with a new code.${waiting ? ` ${waiting} not sent yet stay only on this phone.` : ""}`],
+  }[k.state] || ["is-busy", "Starting…", ""];
+  const [tone, title, sub] = view;
+  el.innerHTML = `
+    <div class="hub-card">
+      <div class="flex items-start gap-3">
+        <span class="link-dot ${tone}" aria-hidden="true"></span>
+        <div class="min-w-0 flex-1">
+          <p class="text-[13px] font-bold text-ink">${title}</p>
+          <p class="text-[12px] text-slate-600 leading-relaxed mt-0.5">${sub}</p>
+          <p class="text-[11.5px] text-slate-500 mt-1.5">PC address: <span class="font-semibold text-slate-600">${escapeHtml(k.address)}</span></p>
+        </div>
+      </div>
+      <div class="flex gap-2 mt-3.5">
+        ${k.state === "unpaired"
+          ? `<button type="button" class="btn-primary flex-1" onclick="reconnectLink()"><i data-lucide="link" class="w-4 h-4 text-mint-400"></i><span>Connect again</span></button>`
+          : `<button type="button" class="btn-secondary flex-1" onclick="syncLinkNow(this)" ${k.state === "syncing" ? "disabled" : ""}><i data-lucide="refresh-cw" class="w-4 h-4"></i><span>Sync now</span></button>`}
+        <button type="button" class="btn-ghost" onclick="promptUnlink()">Stop syncing</button>
+      </div>
+    </div>`;
+  if (typeof lucide !== "undefined") lucide.createIcons();
+}
+
+async function submitLinkForm(e) {
+  e.preventDefault();
+  const addr = (document.getElementById("link-address").value || "").trim();
+  const code = (document.getElementById("link-code").value || "").replace(/\D/g, "");
+  const err = document.getElementById("link-error");
+  const btn = document.getElementById("link-submit");
+  const fail = (msg) => {
+    err.textContent = msg;
+    err.classList.remove("hidden");
+  };
+  if (!addr) return fail("Type the address shown on your PC, like 192.168.1.5:5180.");
+  if (code.length !== 6) return fail("Type the 6 digits shown on your PC.");
+  err.classList.add("hidden");
+  btn.disabled = true;
+  btn.querySelector("span").textContent = "Connecting…";
+  try {
+    try { localStorage.setItem(LINK_ADDR_KEY, addr); } catch (_) {}
+    const info = await localDb.linkStart(addr, code);
+    pendingLinkInfo = info;
+    if (info.pcRecords && info.phoneRecords) {
+      closeSheets();
+      openLinkChoice(info);
+    } else {
+      await finishLink(info.pcRecords || !info.phoneRecords ? "pc" : "phone");
+    }
+  } catch (ex) {
+    fail(ex.message || "Couldn't connect. Try again.");
+  } finally {
+    if (document.body.contains(btn)) {
+      btn.disabled = false;
+      btn.querySelector("span").textContent = "Connect";
+    }
+  }
+}
+
+function openLinkChoice(info) {
+  const pc = info.pcName || "your PC";
+  openRecordSheet({
+    iconName: "refresh-cw",
+    tone: "bg-forest-100 text-forest-700",
+    title: "Which records do you keep?",
+    subtitle: `This phone and ${pc} both have records. Syncing starts from one of them.`,
+    fields: [],
+    extraHTML: `<div class="grid gap-2.5 mt-1">
+      <button type="button" class="choice" onclick="closeSheets(); finishLink('pc')"><span class="choice-title">Keep the PC's records (${info.pcRecords.toLocaleString()})</span><span class="choice-sub">This phone's ${plural(info.phoneRecords, "record")} ${info.phoneRecords === 1 ? "is" : "are"} replaced by the PC's. Download a backup on this phone first if you might need them.</span></button>
+      <button type="button" class="choice" onclick="closeSheets(); finishLink('phone')"><span class="choice-title">Keep this phone's records (${info.phoneRecords.toLocaleString()})</span><span class="choice-sub">The PC's ${plural(info.pcRecords, "record")} ${info.pcRecords === 1 ? "is" : "are"} replaced by this phone's. The PC keeps a daily copy for two weeks.</span></button>
+      <button type="button" class="btn-ghost w-full" onclick="closeSheets(); downloadBackup()"><i data-lucide="download" class="w-4 h-4"></i><span>Download this phone's backup first</span></button>
+    </div>`,
+  });
+}
+
+async function finishLink(keep) {
+  const pc = (pendingLinkInfo && pendingLinkInfo.pcName) || "your PC";
+  try {
+    await localDb.linkFinish(keep);
+    try { await migrateLedgerLinks(); } catch (_) {}
+    await reloadState();
+    showToast(keep === "phone" ? `Connected. ${pc} now has this phone's records.` : `Connected to ${pc}. Both now show the same records.`, "success");
+  } catch (ex) {
+    showToast(ex.message || "Couldn't connect. Try again with a new code.", "danger");
+  }
+  if (isDataSheetOpen()) {
+    renderHubPanel();
+    refreshDataSummary();
+  }
+}
+
+async function syncLinkNow(btn) {
+  if (btn) btn.disabled = true;
+  const ok = await localDb.syncNow();
+  if (ok) showToast("Up to date with your PC.", "success");
+  else showToast(localDb.link.error || "Couldn't reach your PC.", "warning");
+  if (isDataSheetOpen()) renderHubPanel();
+}
+
+async function reconnectLink() {
+  await localDb.unlink();
+  renderHubPanel();
+}
+
+function promptUnlink() {
+  const n = localDb.link.waiting;
+  closeSheets();
+  openConfirmModal({
+    title: "Stop syncing with your PC?",
+    message: n
+      ? `${plural(n, "change")} made on this phone haven't reached the PC yet and will stay only here. Your records stay on both, they just stop updating each other.`
+      : "Your records stay on this phone and on the PC; they just stop updating each other. You can connect again anytime with a new code.",
+    color: "amber",
+    confirmText: "Stop syncing",
+    onConfirm: async () => {
+      await localDb.unlink();
+      showToast("This phone no longer syncs with your PC.", "warning");
+    },
+  });
 }
 
 function promptUnpairAll() {
@@ -419,17 +606,26 @@ async function refreshDataSummary() {
     const erase = document.getElementById("data-erase-label");
     if (erase) erase.textContent = h.local ? "Erase all data on this PC" : "Erase all data on your PC";
   } else if (localDb.native) {
-    const intro = document.getElementById("data-intro");
-    if (intro) intro.textContent = "Everything is saved in the HomeOps app on this phone. Download a backup now and then: it opens the share sheet, so you can save it to Files or send it to yourself.";
-    const where = document.getElementById("data-where");
-    if (where) where.textContent = "Stored in the HomeOps app";
+    const k = localDb.link;
+    const set = (id, text) => {
+      const el = document.getElementById(id);
+      if (el) el.textContent = text;
+    };
+    set("data-intro", k.on
+      ? `Everything is saved in the HomeOps app on this phone and kept in sync with ${k.pcName || "your PC"} whenever both are on the same Wi-Fi. Download a backup now and then too.`
+      : "Everything is saved in the HomeOps app on this phone. Download a backup now and then: it opens the share sheet, so you can save it to Files or send it to yourself.");
+    set("data-where", k.on ? "In the app, synced with your PC" : "Stored in the HomeOps app");
+    set("data-restore-note", k.on
+      ? "Restoring replaces the records on this phone and on your PC with the backup, so the PC has to be reachable."
+      : "Restoring replaces what's on this phone with the backup. Backups made on the PC or in a browser work too.");
+    set("data-erase-label", k.on ? "Erase all data on this phone and your PC" : "Erase all data on this phone");
   }
 
   const counts = localDb.counts();
   const records =
     counts.expense_ledger + counts.groceries + counts.recurring_bills + counts.transport_expenses +
     counts.personal_expenses + counts.piggery_expenses + counts.cash_transactions + counts.pigs + (counts.credits || 0);
-  const parts = [`${records.toLocaleString()} records`, `${counts.accounts} wallets`];
+  const parts = [`${records.toLocaleString()} record${records === 1 ? "" : "s"}`, `${counts.accounts} wallet${counts.accounts === 1 ? "" : "s"}`];
   const est = await localDb.estimateUsage();
   if (est && est.usage) parts.push(`${(est.usage / 1024 / 1024).toFixed(1)} MB used`);
   const sumEl = document.getElementById("data-summary");
@@ -532,7 +728,7 @@ function handleRestoreFile(input) {
     closeSheets();
     openConfirmModal({
       title: "Restore this backup?",
-      message: `Everything currently stored ${whereRecordsLive()} will be replaced with the backup${when}${localDb.hub.on ? ", for every connected device" : ""}. This can't be undone.`,
+      message: `Everything currently stored ${whereRecordsLive()} will be replaced with the backup${when}${localDb.hub.on || localDb.link.on ? ", for every connected device" : ""}. This can't be undone.`,
       color: "amber",
       onConfirm: async () => {
         try {
@@ -555,10 +751,15 @@ function promptEraseAllData() {
   closeSheets();
   openConfirmModal({
     title: "Erase all data?",
-    message: `This deletes every record, wallet and pig profile stored ${whereRecordsLive()}${localDb.hub.on ? ", for every connected device" : ""}. Download a backup first if you might need them.`,
+    message: `This deletes every record, wallet and pig profile stored ${whereRecordsLive()}${localDb.hub.on || localDb.link.on ? ", for every connected device" : ""}. Download a backup first if you might need them.`,
     color: "rose",
     onConfirm: async () => {
-      await localDb.wipe();
+      try {
+        await localDb.wipe();
+      } catch (err) {
+        showToast(err.message || "Couldn't erase the data.", "danger");
+        return;
+      }
       await reloadState();
       switchTab("dashboard");
       showToast(`All data erased ${whereRecordsLive()}.`, "warning");

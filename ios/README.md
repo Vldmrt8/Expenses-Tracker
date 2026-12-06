@@ -61,9 +61,18 @@ Deleting the app deletes its records, so download a backup first.
   not in web storage, which iOS can clear. They're included in the phone's iCloud or computer backups.
 - **Backup & data → Download backup** opens the iOS share sheet: *Save to Files*, AirDrop, Messenger…
   **Restore from backup** picks a `.json` file from Files.
-- The app does **not** sync with the PC hub; it's a separate copy on the phone. To move records
-  between them, download a backup on one and restore it on the other. (To use the PC's shared
-  records on the phone, open the PC's address in Safari instead; see the main README.)
+- **Sync with your PC** (optional, Backup & data): type the address and 6-digit code shown in HomeOps
+  on the PC. The app keeps working offline anywhere; it sends what you logged to the PC and fetches
+  the PC's changes whenever both are on the same Wi-Fi (on opening, every 15 seconds while open, and
+  a moment after each save). If both already have records, you choose which side's records to keep.
+  - Changes made on both sides while apart are combined: new and deleted records are copied over,
+    edits are merged field by field (newest wins), and wallet balances add up (a ₱200 payment on the
+    phone and a ₱1,000 one on the PC both come off the wallet).
+  - Records made on the phone get long unique ids so they never clash with the PC's.
+  - Restoring a backup or erasing data while syncing does it on the PC too (the PC must be reachable).
+  - The first connection asks for **Local Network** access: tap Allow. The connection is plain `http`
+    on your home Wi-Fi, so only sync on Wi-Fi you trust.
+  - Without syncing, it's a separate copy on the phone: move records with a backup file.
 - The AI receipt scan needs internet and your Gemini key, entered once in the app. The photo goes
   straight from the phone to Google, as in the browser version.
 

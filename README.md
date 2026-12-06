@@ -84,6 +84,11 @@ Good to know:
   and make sure Windows treats your Wi-Fi as a private network.
 - `npm run dev` doesn't sync: it serves the app to the phone, but each browser keeps its own records.
 
+**The iPhone app (`ios/`) syncs differently:** it keeps its own copy and works offline anywhere, then
+catches up with the PC whenever both are on the same Wi-Fi. In the app: **Backup & data → Sync with
+your PC**, type the address (e.g. `192.168.1.85:5180`) and the code. Changes made on both sides while
+apart are combined; wallet balances add up. Details in `ios/README.md`.
+
 ## Works offline (PWA)
 
 `sw.js` saves the app's own files the first time it opens, so HomeOps still opens when the
@@ -145,7 +150,7 @@ sw.js                      service worker: opens the app without the server (PWA
 manifest.webmanifest       app name, icons and colours for installing
 desktop-app/               HomeOps.cs (tray app), MakeIcons.cs, app.ico, stop.ico
 scripts/serve.js           small server (PORT, HOST and DATA_DIR can be set; DATA_DIR turns on the hub)
-scripts/hub.js             PC hub: the shared records, phone pairing, daily copies
+scripts/hub.js             PC hub: the shared records, phone pairing, daily copies, iPhone app sync (/api/sync)
 scripts/build-desktop-app.ps1  builds HomeOps.exe, the icons and the Desktop shortcuts
 ios/                       the iPhone app (Xcode project that wraps the web app); see ios/README.md
 .github/workflows/ios-ipa.yml  builds the iPhone app into an unsigned .ipa on GitHub Actions

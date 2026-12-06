@@ -1792,6 +1792,29 @@ input[type="search"]::-webkit-search-cancel-button {
   .hub-url {
     @apply inline-block rounded-lg bg-white px-2 py-1 font-semibold text-ink text-[13px] break-all select-all;
   }
+  /* iPhone app sync status (Backup & data) */
+  .link-dot {
+    @apply relative mt-1 w-2.5 h-2.5 shrink-0 rounded-full bg-slate-300;
+  }
+  .link-dot.is-ok {
+    @apply bg-mint-500;
+  }
+  .link-dot.is-off {
+    @apply bg-slate-400;
+  }
+  .link-dot.is-bad {
+    @apply bg-rose-500;
+  }
+  .link-dot.is-busy {
+    @apply bg-sun-500;
+    animation: link-pulse 1.2s ease-in-out infinite;
+  }
+  @keyframes link-pulse {
+    50% { opacity: 0.35; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .link-dot.is-busy { animation: none; }
+  }
 }
 
 /* =========================================================

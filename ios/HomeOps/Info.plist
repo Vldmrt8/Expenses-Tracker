@@ -24,8 +24,15 @@
 	<false/>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsLocalNetworking</key>
+		<true/>
+	</dict>
 	<key>NSCameraUsageDescription</key>
 	<string>HomeOps uses the camera to photograph a receipt so it can fill in a grocery run for you.</string>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>HomeOps connects to HomeOps on your PC over your Wi-Fi to keep this phone's records in sync with it.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>HomeOps opens a receipt photo you choose so it can fill in a grocery run for you.</string>
 	<key>UIApplicationSceneManifest</key>

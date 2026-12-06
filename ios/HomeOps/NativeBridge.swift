@@ -7,6 +7,10 @@ import WebKit
 ///   { op: "read",  table }          → the table's JSON text, or null if it was never saved
 ///   { op: "write", table, data }    → saves the table's JSON text (atomically)
 ///   { op: "share", name, text }     → shows the iOS share sheet with that file; "saved" or "cancelled"
+///   { op: "http", url, method, headers, body, timeout }
+///                                   → { status, body }: a request to HomeOps on the PC (sync), made
+///                                     here so the page's cross-site rules don't block it. Only plain
+///                                     IP / .local addresses and /api/ paths; fails if the PC can't be reached.
 ///
 /// Records live in Application Support/HomeOps/tables/<table>.json: private to the app,
 /// never cleared by iOS, and included in the phone's iCloud / computer backups.
@@ -17,6 +21,13 @@ final class NativeBridge: NSObject, WKScriptMessageHandlerWithReply {
     weak var presenter: UIViewController?
 
     private let tablesDir: URL
+
+    private lazy var session: URLSession = {
+        let config = URLSessionConfiguration.ephemeral
+        config.waitsForConnectivity = false
+        config.requestCachePolicy = .reloadIgnoringLocalCacheData
+        return URLSession(configuration: config)
+    }()
 
     override init() {
         let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -60,6 +71,9 @@ final class NativeBridge: NSObject, WKScriptMessageHandlerWithReply {
                 replyHandler(nil, "Couldn't save on this phone: \(error.localizedDescription)")
             }
 
+        case "http":
+            request(body, reply: replyHandler)
+
         case "share":
             guard let text = body["text"] as? String else { replyHandler(nil, "Nothing to share."); return }
             share(name: body["name"] as? String ?? "homeops-backup.json", text: text, reply: replyHandler)
@@ -67,6 +81,37 @@ final class NativeBridge: NSObject, WKScriptMessageHandlerWithReply {
         default:
             replyHandler(nil, "Unknown request.")
         }
+    }
+
+    /// Sync with HomeOps on the PC (assets/js/local-db.js). The PC is on the home network, so only
+    /// IP addresses and .local names are allowed, and only HomeOps' /api/ paths.
+    private func request(_ body: [String: Any], reply: @escaping (Any?, String?) -> Void) {
+        guard let text = body["url"] as? String,
+              let url = URL(string: text),
+              let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https",
+              let host = url.host?.lowercased(),
+              host.range(of: #"^[0-9]{1,3}(\.[0-9]{1,3}){3}$"#, options: .regularExpression) != nil || host.hasSuffix(".local"),
+              url.path.hasPrefix("/api/") else {
+            reply(nil, "That address isn't allowed.")
+            return
+        }
+        let timeout = (body["timeout"] as? Double).map { max(1, min($0 / 1000, 120)) } ?? 10
+        var req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: timeout)
+        req.httpMethod = (body["method"] as? String) == "POST" ? "POST" : "GET"
+        (body["headers"] as? [String: String])?.forEach { req.setValue($0.value, forHTTPHeaderField: $0.key) }
+        if let payload = body["body"] as? String { req.httpBody = Data(payload.utf8) }
+
+        session.dataTask(with: req) { data, response, error in
+            DispatchQueue.main.async {
+                if let error = error {
+                    reply(nil, error.localizedDescription)
+                    return
+                }
+                let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+                let result: [String: Any] = ["status": status, "body": String(decoding: data ?? Data(), as: UTF8.self)]
+                reply(result, nil)
+            }
+        }.resume()
     }
 
     /// Table names are plain lowercase words (groceries, expense_ledger…), so no path tricks
