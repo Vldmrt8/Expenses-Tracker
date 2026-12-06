@@ -1,0 +1,45 @@
+# Builds the HomeOps iPhone app (ios/) into an unsigned .ipa for sideloading
+# (Sideloadly, AltStore, SideStore…), on GitHub's Mac runners. Download it from the run's
+# "Artifacts" section. See ios/README.md.
+name: Build iOS app (unsigned IPA)
+
+on:
+  workflow_dispatch: # "Run workflow" button on the Actions tab (once this file is on the default branch)
+  push:
+    paths:
+      - "ios/**"
+      - "index.html"
+      - "manifest.webmanifest"
+      - "assets/**"
+      - ".github/workflows/ios-ipa.yml"
+
+concurrency:
+  group: ios-ipa-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: ios
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+
+      - name: Show Xcode version
+        run: xcodebuild -version
+
+      - name: Build unsigned IPA
+        run: |
+          chmod +x build_ipa.sh sync_web.sh
+          ./build_ipa.sh unsigned
+
+      - name: Upload IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: HomeOps-iOS-unsigned-ipa
+          path: ios/build_out/HomeOps-*-unsigned.ipa
+          if-no-files-found: error
+          retention-days: 30

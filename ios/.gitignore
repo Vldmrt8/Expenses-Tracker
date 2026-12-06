@@ -1,0 +1,10 @@
+# Build output
+build_out/
+DerivedData/
+# Filled by sync_web.sh from the web app at build time (only the placeholder is kept)
+HomeOps/www/*
+!HomeOps/www/.keep
+# Xcode / macOS
+xcuserdata/
+*.xcuserstate
+.DS_Store
