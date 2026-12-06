@@ -670,13 +670,19 @@
       }
       if (idx < 0) continue; // deleted on the other side: that wins
       const row = rows[idx];
+      // Both sides changed the same field: the later edit wins (updated_at), not the later sync
+      const otherIsNewer = s(row.updated_at) > s(after.updated_at);
       new Set([...Object.keys(before), ...Object.keys(after)]).forEach((k) => {
-        if (k === "id" || sameValue(before[k], after[k])) return;
+        if (k === "id" || k === "updated_at" || sameValue(before[k], after[k])) return;
         if (ch.t === "accounts" && k === "balance") {
           row.balance = Math.round((Number(row.balance || 0) + Number(after.balance || 0) - Number(before.balance || 0)) * 100) / 100;
-        } else if (after[k] === undefined) delete row[k];
+          return;
+        }
+        if (otherIsNewer && !sameValue(row[k], before[k])) return;
+        if (after[k] === undefined) delete row[k];
         else row[k] = clone(after[k]);
       });
+      if (s(after.updated_at) > s(row.updated_at)) row.updated_at = after.updated_at;
       touched.add(ch.t);
     }
     touched.forEach((t) => recomputeSeq(t));
