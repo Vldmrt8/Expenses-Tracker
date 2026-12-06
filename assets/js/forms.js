@@ -158,8 +158,8 @@ const F = {
     return `<label class="f-field">${label ? F.label(label) : ""}
       <span class="f-suffixed"><input class="f-input" type="text" inputmode="decimal" data-f="${name}" value="${esc(value)}" placeholder="${placeholder}" autocomplete="off" />${suffix ? `<span class="f-suffix">${suffix}</span>` : ""}</span></label>`;
   },
-  date(name, value = getTodayString(), { label = "Date" } = {}) {
-    return `<label class="f-field">${F.label(label)}<input class="f-input" type="date" data-f="${name}" value="${esc(value)}" /></label>`;
+  date(name, value = getTodayString(), { label = "Date", note = "" } = {}) {
+    return `<label class="f-field">${F.label(label, note)}<input class="f-input" type="date" data-f="${name}" value="${esc(value)}" /></label>`;
   },
   time(name, value = "07:00", { label = "" } = {}) {
     return `<label class="f-field">${label ? F.label(label) : ""}<input class="f-input" type="time" data-f="${name}" value="${esc(value)}" /></label>`;
@@ -224,7 +224,7 @@ function lastWalletFor(refType) {
     }
     return best ? findWallet(best.method).name : "";
   };
-  const SPENDING = ["transport", "personal", "grocery-run", "piggery", "bill"];
+  const SPENDING = ["transport", "personal", "grocery-run", "piggery", "bill", "credit"];
   return latest((e) => e.refType === refType) || latest((e) => SPENDING.includes(e.refType));
 }
 
@@ -861,6 +861,316 @@ function openBillDeleteChoice(id) {
 }
 
 // =====================================================
+// CREDIT — borrowed, lent, or bought on installment
+// =====================================================
+const CREDIT_PLANS = [["installments", "Installments", "repeat"], ["once", "One due date", "calendar-check"], ["flexible", "Any amount", "coins"]];
+const CREDIT_KINDS = [["borrowed", "I borrowed", "hand-coins"], ["lent", "I lent", "handshake"], ["financed", "Installment buy", "car"]];
+const CREDIT_FORM_TEXT = {
+  borrowed: { who: "Who lent it?", whoHint: "e.g. Tita Lorna, BDO, Home Credit", principal: "How much did you get?", start: "Borrowed on", log: "Add the money you got to your ledger?", wallet: "Money went into", plan: "How do you pay it back?" },
+  lent: { who: "Who borrowed it?", whoHint: "e.g. Mark, Ate Joy", principal: "How much did you lend?", start: "Lent on", log: "Add the money you gave to your ledger?", wallet: "Money came from", plan: "How do they pay you back?" },
+  financed: { who: "Who do you pay?", whoHint: "e.g. Toyota Financial, Pag-IBIG, Abenson", principal: "Price of the item", start: "Bought on", log: "Add the down payment to your ledger?", wallet: "Down payment from", plan: "How is it paid?" },
+};
+
+// Changes a field's label text (keeps any "optional" note beside it)
+function setFieldLabel(name, text) {
+  const el = document.querySelector(`#form-el [data-f="${name}"]`);
+  const lbl = el && el.closest(".f-field") && el.closest(".f-field").querySelector(".f-lbl");
+  if (lbl && lbl.firstChild) lbl.firstChild.nodeValue = text;
+}
+
+// Stops a save that would leave any wallet below zero. `after` = { walletName: change }
+function walletsStayCovered(after, what) {
+  for (const [name, delta] of Object.entries(after)) {
+    const acc = findWallet(name);
+    if (!acc) continue;
+    const left = Number(acc.balance) + delta;
+    if (left < -0.0001) {
+      showErrorPrompt(`Not enough in ${acc.name}`, `${acc.name} has ${formatPHP(Number(acc.balance))}. ${what} would leave it ${formatPHP(-left)} short.\n\nPick another wallet, choose "No wallet", or add money to ${acc.name} first.`);
+      return false;
+    }
+  }
+  return true;
+}
+
+function openCreditForm(id) {
+  const c = id ? (appState.credits || []).find((x) => String(x.id) === String(id)) : null;
+  const s = c ? creditState(c) : null;
+  const start = s && s.start;
+  const kind = c ? c.kind : "borrowed";
+  const T = CREDIT_FORM_TEXT[kind];
+  const parties = recentValues(appState.credits || [], (x) => x.party, 8);
+  openForm({
+    kind: "credit",
+    title: c ? `Edit ${creditName(c)}` : "New credit",
+    subtitle: c ? "Payments already made stay as they are" : "A loan, money you lent, or an installment",
+    iconName: "landmark",
+    tone: "bg-indigo-100 text-indigo-700",
+    band: "band-indigo",
+    body: `
+      ${F.picks("kind", kind, CREDIT_KINDS, { label: "What kind?" })}
+      ${F.text("party", c ? c.party : "", { label: T.who, placeholder: T.whoHint, list: "credit-parties", autofocus: !c })}
+      <datalist id="credit-parties">${parties.map((p) => `<option value="${esc(p)}"></option>`).join("")}</datalist>
+      ${F.text("title", c ? c.title : "", { label: "What is it for?", placeholder: "e.g. Tuition, Car (Vios), Phone", note: "optional" })}
+      ${F.money("principal", c && c.principal ? c.principal : "", { label: T.principal, big: true, note: kind === "financed" ? "optional" : "" })}
+      ${F.picks("plan", c ? c.plan : "installments", CREDIT_PLANS, { label: T.plan })}
+      <div data-cr-block="installments" class="space-y-4">
+        ${F.row(F.money("each", c && c.each ? c.each : "", { label: "Each payment" }), F.stepper("count", c && c.count ? c.count : 12, { label: "Number of payments", min: 1, max: 600 }))}
+        ${F.picks("frequency", c ? c.frequency : "Monthly", CREDIT_FREQUENCIES, { label: "How often" })}
+        ${F.row(F.date("first", c && c.firstDue ? c.firstDue : getFutureDate(30), { label: "First payment due" }), F.stepper("prior", c ? c.priorPaid : 0, { label: "Paid before today", min: 0, max: 600 }))}
+      </div>
+      <div data-cr-block="lump" class="space-y-4">
+        ${F.row(F.money("total", c && c.total ? c.total : "", { label: "Amount to pay back", note: "with interest" }),
+          `<div data-cr-block="once">${F.date("due", c && c.plan === "once" && c.dueDate ? c.dueDate : getFutureDate(30), { label: "Due date" })}</div>
+           <div data-cr-block="flexible">${F.date("target", c && c.plan === "flexible" && c.dueDate ? c.dueDate : "", { label: "Finish by", note: "optional" })}</div>`)}
+        ${F.row(F.money("priorAmt", c ? (c.plan === "installments" ? c.priorPaid * c.each || "" : c.priorAmount || "") : "", { label: "Paid before today", note: "optional" }), "")}
+      </div>
+      <p id="cr-summary" class="f-readout is-multi"></p>
+      ${F.row(F.date("start", c && c.startDate ? c.startDate : getTodayString(), { label: T.start }), `<div data-cr-block="financed">${F.money("down", c && c.downPayment ? c.downPayment : "", { label: "Down payment", note: "optional" })}</div>`)}
+      ${F.picks("log", c ? (start ? "yes" : "no") : "yes", [["yes", "Yes, record it", "check"], ["no", "No, it was before", "history"]], { label: T.log })}
+      <div data-cr-block="log">${F.wallet("method", start ? (findWallet(start.method) ? findWallet(start.method).name : "") : c ? "" : lastWalletFor("credit"), { label: T.wallet, inflow: kind === "borrowed" })}</div>
+      ${F.note("notes", c ? c.notes : "")}`,
+    submitLabel: c ? "Save changes" : "Add credit",
+    footNote: c ? "" : "Pick “No, it was before” for a loan you started before using HomeOps.",
+    onChange() {
+      const k = fv("kind") || "borrowed";
+      const t = CREDIT_FORM_TEXT[k];
+      const plan = fv("plan") || "installments";
+      const inst = plan === "installments";
+      setFieldLabel("party", t.who);
+      setFieldLabel("principal", t.principal);
+      setFieldLabel("plan", t.plan);
+      setFieldLabel("start", t.start);
+      setFieldLabel("log", t.log);
+      setFieldLabel("method", t.wallet);
+      const party = document.querySelector('#form-el [data-f="party"]');
+      if (party) party.placeholder = t.whoHint;
+      const pnote = document.querySelector('#form-el [data-f="principal"]')?.closest(".f-field")?.querySelector(".f-lbl-note");
+      if (pnote) pnote.textContent = k === "financed" ? "optional" : "";
+      document.querySelectorAll("#form-el [data-cr-block]").forEach((b) => {
+        const which = b.dataset.crBlock;
+        const show = which === "installments" ? inst : which === "lump" ? !inst : which === "once" || which === "flexible" ? plan === which : which === "financed" ? k === "financed" : which === "log" ? fv("log") === "yes" : true;
+        b.classList.toggle("hidden", !show);
+      });
+      const group = document.querySelector('#form-el [data-wallet-pick="method"]');
+      if (group) group.dataset.inflow = k === "borrowed" ? "1" : "0";
+      FORM.amountFor = () => (fv("log") !== "yes" ? 0 : k === "financed" ? fnum("down") : fnum("principal"));
+
+      // Plain-language summary of the plan
+      const principal = fnum("principal");
+      const down = k === "financed" ? fnum("down") : 0;
+      let text = "";
+      if (inst) {
+        const each = fnum("each");
+        const count = Math.max(0, Math.round(fnum("count")));
+        const prior = Math.max(0, Math.round(fnum("prior")));
+        const freq = fv("frequency") || "Monthly";
+        if (each > 0 && count > 0) {
+          const total = each * count;
+          const last = addCreditPeriod(fv("first"), freq, count - 1);
+          text = `${count} payment${count === 1 ? "" : "s"} of ${formatPHP(each)} ${CREDIT_EVERY[freq] || ""} = <b>${formatPHP(total)}</b>`;
+          if (principal > 0) {
+            const extra = total + down - principal;
+            text += extra > 0.005 ? ` · ${formatPHP(extra)} ${k === "lent" ? "interest you earn" : "interest & fees"}` : extra < -0.005 ? ` · ${formatPHP(-extra)} less than the amount` : " · no interest";
+          }
+          if (last) text += `<br>Last payment ${longDate(last)}`;
+          if (prior > 0) text += prior >= count ? " · already paid off" : ` · ${prior} already paid, ${count - prior} to go`;
+        } else text = "Enter each payment and how many there are.";
+      } else {
+        const total = fnum("total") || principal;
+        const before = fnum("priorAmt");
+        if (total > 0) {
+          if (plan === "flexible") {
+            text = `${k === "lent" ? "They pay you back" : "Pay back"} <b>${formatPHP(total)}</b> in any amounts, on any day, until it's done`;
+            if (fv("target")) text += `<br>Aiming to finish by ${longDate(fv("target"))}`;
+          } else text = `Pay back <b>${formatPHP(total)}</b>${fv("due") ? ` by ${longDate(fv("due"))}` : ""}`;
+          if (principal > 0 && total - principal > 0.005) text += ` · ${formatPHP(total - principal)} interest`;
+          if (before > 0) text += before >= total - 0.005 ? " · already paid off" : ` · ${formatPHP(before)} already paid, ${formatPHP(total - before)} to go`;
+        } else text = "Enter how much is paid back.";
+      }
+      const sum = document.getElementById("cr-summary");
+      if (sum) sum.innerHTML = text;
+    },
+    async onSubmit() {
+      const k = fv("kind") || "borrowed";
+      const plan = fv("plan") || "installments";
+      const inst = plan === "installments";
+      const party = fv("party");
+      const title = fv("title");
+      const principal = fnum("principal");
+      const down = k === "financed" ? fnum("down") : 0;
+      const each = fnum("each");
+      const count = Math.round(fnum("count"));
+      const prior = Math.round(fnum("prior"));
+      const total = inst ? each * count : fnum("total") || principal;
+      const priorAmt = inst ? 0 : fnum("priorAmt");
+      const start = fv("start") || getTodayString();
+      if (!need(party, { borrowed: "Enter who lent it.", lent: "Enter who borrowed it.", financed: "Enter who you pay." }[k])) return false;
+      if (k !== "financed" && !need(principal > 0, "Enter the amount.")) return false;
+      if (inst) {
+        if (!need(each > 0, "Enter how much each payment is.") || !need(count >= 1, "Enter how many payments there are.") || !need(fv("first"), "Pick when the first payment is due.")) return false;
+        if (!need(prior <= count, `Only ${count} payments in total, so no more than ${count} can be paid already.`)) return false;
+      } else {
+        if (!need(total > 0, "Enter how much is paid back.")) return false;
+        if (plan === "once" && !need(fv("due"), "Pick the due date.")) return false;
+        if (!need(priorAmt <= total + 0.005, `Paid before today can't be more than the ${formatPHP(total)} to pay back.`)) return false;
+      }
+
+      const moving = fv("log") === "yes" ? (k === "financed" ? down : principal) : 0;
+      const method = moving > 0 ? fv("method") : "";
+      const inflow = k === "borrowed";
+      const old = c ? await creditsForRecord("credit-start", c.id) : null;
+      const after = { ...(old ? old.credit : {}) };
+      if (moving > 0 && findWallet(method)) {
+        const name = findWallet(method).name;
+        after[name] = (after[name] || 0) + (inflow ? moving : -moving);
+      }
+      if (!walletsStayCovered(after, c ? "This change" : k === "lent" ? "Lending this" : "This down payment")) return false;
+
+      const row = {
+        kind: k, party, title, principal, plan,
+        installment_amount: inst ? each : 0, installment_count: inst ? count : 0,
+        frequency: inst ? fv("frequency") || "Monthly" : null, first_due: inst ? fv("first") : null,
+        due_date: inst ? null : plan === "once" ? fv("due") : fv("target") || null, total, prior_paid: inst ? prior : 0, prior_amount: priorAmt,
+        start_date: start, down_payment: down, notes: fv("notes"),
+      };
+      let creditId = c ? c.id : null;
+      const oldLine = old && (old.plan.deletes.expense_ledger || [])[0];
+      if (c) {
+        await applyPlan(old.plan);
+        await localDb.from("credits").update(row).eq("id", c.id);
+      } else {
+        const { data } = await localDb.from("credits").insert([{ user_id: currentUser.id, created_at: new Date().toISOString(), ...row }]).select();
+        creditId = data[0].id;
+      }
+      if (moving > 0) {
+        const name = title ? `: ${title}` : "";
+        const description = k === "borrowed" ? `Borrowed from ${party}${name}` : k === "lent" ? `Lent to ${party}${name}` : `Down payment: ${title || "Installment"} (${party})`;
+        await writeMoney({ refType: "credit-start", refId: creditId, date: start, category: inflow ? "Cash Inflow" : CREDIT_CATEGORY, description, amount: moving, method, notes: description, inflow, time: oldLine && oldLine.date === start ? oldLine.time : undefined });
+      }
+      await reloadState();
+      showToast(c ? `Saved ${title || party}.` : `Added ${title || party}.`, "success");
+      return true;
+    },
+  });
+  if (c) primeEditCredit(creditsForRecord("credit-start", c.id));
+}
+
+function openCreditPayForm(id) {
+  const c = (appState.credits || []).find((x) => String(x.id) === String(id));
+  if (!c) return;
+  const s = creditState(c);
+  if (s.done) return showToast(`${creditName(c)} is already paid off.`, "success");
+  const owe = s.owe;
+  const lastLine = s.payments.length ? s.payments[s.payments.length - 1] : s.start;
+  const wallet = lastLine && findWallet(lastLine.method) ? findWallet(lastLine.method).name : lastWalletFor("credit");
+  const left = c.count - s.paidUnits;
+  let lastUnits = 1;
+  openForm({
+    kind: "credit-pay",
+    title: owe ? `Pay ${creditName(c)}` : `Collect from ${c.party}`,
+    subtitle: s.flex ? `Any amount · ${formatPHP(s.remaining)} left` : `${s.inst ? `${owe ? "Payment" : "Repayment"} ${s.paidUnits + 1} of ${c.count} · ` : ""}${dueText(s.nextDue)}`,
+    iconName: owe ? "check-circle" : "hand-coins",
+    tone: "bg-indigo-100 text-indigo-700",
+    band: "band-indigo",
+    body: `
+      <div class="statement">
+        ${calTile(s.nextDue)}
+        <div class="flex-1 min-w-0">${F.money("amount", !s.flex && s.nextAmount ? Math.round(s.nextAmount * 100) / 100 : "", { label: owe ? "Amount paid" : "Amount received", big: true, autofocus: true, note: s.inst ? `usually ${formatPHP(c.each)}` : `${formatPHP(s.remaining)} left` })}</div>
+      </div>
+      ${s.inst ? F.stepper("units", 1, { label: "Counts as how many payments?", min: 0, max: Math.max(1, left), suffix: "" }) : ""}
+      ${s.inst ? `<p class="text-[12px] text-slate-500 -mt-2">Paying a different amount? Type it above. Set 0 if it's extra and shouldn't count as a scheduled payment.</p>` : ""}
+      ${s.flex ? `<button type="button" class="pressable cr-all" onclick="setF('amount', ${Math.round(s.remaining * 100) / 100}); formChanged()">${icon("check-check", "w-3.5 h-3.5")}${owe ? "Pay" : "Collect"} all ${formatPHP(s.remaining)} left</button>` : ""}
+      ${F.row(F.date("date", getTodayString(), { label: owe ? "Paid on" : "Received on" }), "")}
+      ${F.wallet("method", wallet, { label: owe ? "Pay from" : "Goes into", inflow: !owe })}
+      <p id="cr-pay-preview" class="f-readout is-multi"></p>
+      ${F.note("notes", "")}`,
+    submitLabel: owe ? "Mark as paid" : "Mark as collected",
+    onChange() {
+      const units = s.inst ? Math.max(0, Math.round(fnum("units"))) : 0;
+      // Changing the count fills in the matching amount
+      if (s.inst && units !== lastUnits) {
+        lastUnits = units;
+        if (units > 0) setF("amount", Math.round(Math.min(c.each * units, s.remaining) * 100) / 100);
+      }
+      const amt = fnum("amount");
+      const btn = document.getElementById("form-submit");
+      if (btn) btn.textContent = amt > 0 ? `${owe ? "Pay" : "Collect"} ${formatPHP(amt)}` : owe ? "Mark as paid" : "Mark as collected";
+      const prev = document.getElementById("cr-pay-preview");
+      if (prev) {
+        const paid = s.paidUnits + units;
+        const rem = Math.max(0, s.remaining - amt);
+        const finished = s.inst ? paid >= c.count || rem < 0.005 : rem < 0.005;
+        prev.innerHTML = finished ? `${icon("party-popper", "w-4 h-4 inline -mt-0.5 text-mint-600")} This ${owe ? "pays it off" : "settles it"}.` : `After this: ${s.inst ? `<b>${paid} of ${c.count}</b> ${owe ? "paid" : "collected"} · ` : ""}<b>${formatPHP(rem)}</b> left`;
+        if (typeof lucide !== "undefined") lucide.createIcons();
+      }
+    },
+    async onSubmit() {
+      const amount = fnum("amount");
+      const units = s.inst ? Math.max(0, Math.round(fnum("units"))) : 1;
+      const method = fv("method");
+      const date = fv("date") || getTodayString();
+      if (!need(amount > 0, owe ? "Enter the amount you paid." : "Enter the amount you received.")) return false;
+      if (!need(amount <= s.remaining + 0.005, `That's more than the ${formatPHP(s.remaining)} left. Lower it, or edit the credit if the total changed.`)) return false;
+      if (owe && !ensureWalletFunds(method, amount, creditName(c))) return false;
+      const n = s.paidUnits + units;
+      const which = s.inst ? (units === 1 ? ` ${n} of ${c.count}` : units > 1 ? ` ${n - units + 1}–${n} of ${c.count}` : " (partial)") : "";
+      const description = owe ? `${creditName(c)} payment${which} (${c.party})` : `${c.party} paid back${c.title ? ` (${c.title})` : ""}${which ? ` ·${which}` : ""}`;
+      const line = await writeMoney({ refType: "credit", refId: c.id, date, category: owe ? CREDIT_CATEGORY : "Cash Inflow", description, amount, method, notes: fv("notes") || description, inflow: !owe });
+      if (units !== 1) await localDb.from("expense_ledger").update({ units }).eq("id", line.id);
+      await reloadState();
+      const fresh = (appState.credits || []).find((x) => String(x.id) === String(c.id));
+      const after = fresh ? creditState(fresh) : null;
+      if (after && after.done) showToast(owe ? `${creditName(c)} is paid off!` : `${c.party} has paid you back in full.`, "success");
+      else showToast(`${owe ? "Paid" : "Collected"} ${formatPHP(amount)}${after && after.inst ? ` · ${after.paidUnits} of ${c.count}` : ""}.`, "success");
+      return true;
+    },
+  });
+}
+
+function openCreditDeleteChoice(id) {
+  const c = (appState.credits || []).find((x) => String(x.id) === String(id));
+  if (!c) return;
+  const lines = creditLines(c.id);
+  if (!lines.length) return confirmDelete("credit", c.id);
+  openRecordSheet({
+    iconName: "trash-2",
+    tone: "bg-rose-100 text-rose-700",
+    title: `Delete ${creditName(c)}?`,
+    subtitle: `It has ${lines.length} money record${lines.length === 1 ? "" : "s"} in your ledger.`,
+    fields: [],
+    extraHTML: `<div class="grid gap-2.5 mt-1">
+      <button type="button" class="choice" onclick="closeSheets(); confirmDelete('credit', '${jsArg(c.id)}')"><span class="choice-title">Delete the credit, keep its money records</span><span class="choice-sub">You stop tracking it. What was paid, borrowed or lent stays in your ledger and wallets.</span></button>
+      <button type="button" class="choice is-danger" onclick="closeSheets(); confirmDelete('credit', '${jsArg(c.id)}', { withPayments: true })"><span class="choice-title">Delete the credit and its money records</span><span class="choice-sub">Removes the ${lines.length} ledger line${lines.length === 1 ? "" : "s"} and undoes their wallet changes.</span></button>
+    </div>`,
+  });
+}
+
+// =====================================================
+// TRACKERS — switch optional trackers on or off
+// =====================================================
+function openTrackersForm() {
+  openForm({
+    kind: "trackers",
+    title: "Trackers",
+    subtitle: "Show only what your household uses",
+    iconName: "layout-grid",
+    tone: "bg-forest-100 text-forest-700",
+    band: "band-forest",
+    body: `
+      ${F.picks("piggery", trackerOn("piggery") ? "on" : "off", [["on", "Show", "eye"], ["off", "Hide", "eye-off"]], { label: "Piggery" })}
+      <p class="text-[12.5px] text-slate-500 -mt-1">Hiding it removes the Piggery tab, buttons and feed reminders. Your piggery records stay saved, their past spending still shows in the ledger, and you can show it again anytime. Daily feed deduction pauses while it's hidden.</p>`,
+    submitLabel: "Save",
+    async onSubmit() {
+      const piggery = fv("piggery") !== "off";
+      await localDb.from("system_settings").upsert({ user_id: currentUser.id, key: "trackers", value: { ...(appState.trackers || {}), piggery } }, { onConflict: "user_id,key" });
+      await reloadState();
+      showToast(piggery ? "Piggery is shown." : "Piggery is hidden. Its records are kept.", "success");
+      return true;
+    },
+  });
+}
+
+// =====================================================
 // MONEY IN — a green deposit slip
 // =====================================================
 const MONEY_SOURCES = [["Salary", "Salary", "briefcase"], ["Pig sale", "Pig sale", "piggy-bank"], ["Sales", "Sales", "store"], ["Remittance", "Remittance", "send"], ["Allowance", "Allowance", "hand-coins"], ["Other", "Other", "circle-dot"]];
@@ -890,7 +1200,7 @@ async function openMoneyInForm(lineId) {
     band: "band-forest",
     body: `
       <div class="deposit">${F.money("amount", rec ? rec.amount : "", { label: "How much came in?", big: true, autofocus: !rec })}</div>
-      ${F.picks("source", rec ? rec.source : "Salary", MONEY_SOURCES, { label: "From" })}
+      ${F.picks("source", rec ? rec.source : "Salary", MONEY_SOURCES.filter(([v]) => v !== "Pig sale" || trackerOn("piggery") || (rec && rec.source === v)), { label: "From" })}
       ${F.wallet("method", rec ? rec.method : "", { label: "Goes into", inflow: true, required: hasWallets && !(rec && !rec.method) })}
       ${F.row(F.date("date", rec ? rec.date : getTodayString()), "")}
       ${F.note("notes", rec ? rec.notes : "")}`,
@@ -1273,6 +1583,7 @@ const openEditPigModal = openPigForm;
 const openAccountModal = (id) => openWalletForm(id);
 const openTransferSheet = openTransferForm;
 const openBudgetCeilingModal = openBudgetForm;
+const openCreditModal = () => openCreditForm();
 const openRationConfigModal = openRationForm;
 const openEditGroceryModal = openGroceryItemForm;
 const inspectFeedDetail = openFeedForm;

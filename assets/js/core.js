@@ -24,8 +24,21 @@ const defaultInitialState = {
     starterQuotaKg: 1.5,
     finisherQuotaKg: 2.8,
     frequencyPerDay: 2
-  }
+  },
+  credits: [],
+  // Optional trackers the household can switch off (Settings → Trackers)
+  trackers: { piggery: true }
 };
+
+function trackerOn(name) {
+  return !appState.trackers || appState.trackers[name] !== false;
+}
+
+// Hides an optional tracker's buttons, tab and tiles everywhere (CSS: body.no-piggery)
+function applyTrackerVisibility() {
+  document.body.classList.toggle("no-piggery", !trackerOn("piggery"));
+  if (!trackerOn("piggery") && typeof currentTab !== "undefined" && currentTab === "piggery") switchTab("dashboard");
+}
 
 let appState = JSON.parse(JSON.stringify(defaultInitialState));
 
@@ -352,6 +365,7 @@ function switchTab(tabId) {
   let baseKey = normId.replace("tab-", "");
   if (baseKey === "bill") baseKey = "bills";
   if (baseKey === "expense") baseKey = "expenses";
+  if (baseKey === "piggery" && !trackerOn("piggery")) baseKey = "dashboard";
   const changed = baseKey !== currentTab;
   currentTab = baseKey;
 
@@ -394,7 +408,7 @@ async function reloadState() {
     const [
       groceriesRes, billsRes, expensesRes, expenseItemsRes, personalRes,
       transportRes, accountsRes, cashTxRes, piggeryExpRes,
-      pigsRes, feedLogsRes, settingsRes
+      pigsRes, feedLogsRes, settingsRes, creditsRes
     ] = await Promise.all([
       localDb.from("groceries").select("*").or(`user_id.eq.${uid},user_id.is.null`).order("created_at", { ascending: false }),
       localDb.from("recurring_bills").select("*").or(`user_id.eq.${uid},user_id.is.null`).order("due_date", { ascending: true }),
@@ -407,7 +421,12 @@ async function reloadState() {
       localDb.from("piggery_expenses").select("*").or(`user_id.eq.${uid},user_id.is.null`).order("date", { ascending: false }),
       localDb.from("pigs").select("*").or(`user_id.eq.${uid},user_id.is.null`).order("id", { ascending: true }),
       localDb.from("feed_consumption_logs").select("*").or(`user_id.eq.${uid},user_id.is.null`).order("date", { ascending: false }),
-      localDb.from("system_settings").select("*").or(`user_id.eq.${uid},user_id.is.null`).in("key", ["monthly_expense_pool", "piggery_ration"])
+      localDb.from("system_settings").select("*").or(`user_id.eq.${uid},user_id.is.null`).in("key", ["monthly_expense_pool", "piggery_ration", "trackers"]),
+      // A PC hub that hasn't been restarted since the update doesn't know this table yet
+      Promise.resolve(localDb.from("credits").select("*").or(`user_id.eq.${uid},user_id.is.null`).order("id", { ascending: true })).catch((err) => {
+        console.warn("Credit records unavailable:", err && err.message);
+        return { data: [] };
+      })
     ]);
 
     appState = JSON.parse(JSON.stringify(defaultInitialState));
@@ -466,7 +485,9 @@ async function reloadState() {
         return {
           id: e.id, date: e.date, time: e.time, category: e.category, desc: e.description,
           method: e.payment_method, amount: Number(e.amount || 0), items: combined,
-          refType: e.ref_type || null, refId: e.ref_id ?? null
+          refType: e.ref_type || null, refId: e.ref_id ?? null,
+          // Credit payments: how many installments this payment covers
+          units: e.units === undefined || e.units === null ? 1 : Number(e.units)
         };
       });
     }
@@ -529,10 +550,33 @@ async function reloadState() {
           appState.piggeryRation = typeof rationRow.value === "string" ? JSON.parse(rationRow.value) : rationRow.value;
         } catch(e) {}
       }
+      const trackersRow = list.find(s => s && s.key === "trackers");
+      if (trackersRow?.value) {
+        try {
+          const t = typeof trackersRow.value === "string" ? JSON.parse(trackersRow.value) : trackersRow.value;
+          appState.trackers = { ...appState.trackers, ...t };
+        } catch(e) {}
+      }
     }
 
-    // Run Automated Idempotent Daily Feed Quota Deduction
-    try { await runAutomatedDailyFeedDeduction(); } catch (e) { console.warn(e); }
+    if (creditsRes && creditsRes.data) {
+      appState.credits = creditsRes.data.map(c => ({
+        id: c.id, kind: c.kind || "borrowed", party: c.party || "", title: c.title || "",
+        principal: Number(c.principal || 0), plan: c.plan === "once" || c.plan === "flexible" ? c.plan : "installments",
+        each: Number(c.installment_amount || 0), count: Number(c.installment_count || 0),
+        frequency: c.frequency || "Monthly", firstDue: c.first_due || null, dueDate: c.due_date || null,
+        total: Number(c.total || 0), priorPaid: Number(c.prior_paid || 0), priorAmount: Number(c.prior_amount || 0),
+        startDate: c.start_date || null, downPayment: Number(c.down_payment || 0),
+        notes: c.notes || "", createdAt: c.created_at || null
+      }));
+    }
+
+    applyTrackerVisibility();
+
+    // Run Automated Idempotent Daily Feed Quota Deduction (paused while the piggery is switched off)
+    if (trackerOn("piggery")) {
+      try { await runAutomatedDailyFeedDeduction(); } catch (e) { console.warn(e); }
+    }
 
     populateAllPaymentMethodDropdowns();
     renderAll();

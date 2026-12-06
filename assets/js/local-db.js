@@ -41,6 +41,7 @@
     "pigs",
     "feed_consumption_logs",
     "system_settings",
+    "credits",
   ];
 
   const LOCAL_USER = Object.freeze({
@@ -87,7 +88,22 @@
     });
   }
 
+  // iPhone app (ios/): the app saves each table as a file in its own storage,
+  // which iOS never clears the way it can clear a web view's storage.
+  // ios/HomeOps/NativeBridge.swift answers these messages.
+  function nativeBridge() {
+    try {
+      return (typeof window !== "undefined" && window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.homeops) || null;
+    } catch (_) {
+      return null;
+    }
+  }
+
   async function readTable(name) {
+    if (backend === "native") {
+      const text = await nativeBridge().postMessage({ op: "read", table: name });
+      return text ? JSON.parse(text) : [];
+    }
     if (backend === "idb") return (await idbGet(name)) || [];
     if (backend === "ls") {
       try {
@@ -101,6 +117,7 @@
 
   async function writeTable(name) {
     const rows = cache[name] || [];
+    if (backend === "native") return nativeBridge().postMessage({ op: "write", table: name, data: JSON.stringify(rows) });
     if (backend === "idb") return idbPut(name, rows);
     if (backend === "ls") {
       localStorage.setItem(LS_PREFIX + name, JSON.stringify(rows));
@@ -601,6 +618,16 @@
         });
         return this;
       }
+      if (nativeBridge()) {
+        // iPhone app: files in the app's own storage (a failure here must not
+        // fall back to empty storage that would then be saved over the files)
+        backend = "native";
+        for (const t of TABLES) {
+          cache[t] = (await readTable(t)) || [];
+          recomputeSeq(t);
+        }
+        return this;
+      }
       try {
         idb = await openIdb();
         backend = "idb";
@@ -624,6 +651,33 @@
       } catch (_) {}
       await detectHub();
       return this;
+    },
+
+    // True inside the iPhone app (ios/)
+    get native() {
+      return backend === "native";
+    },
+
+    // iPhone app: a small value kept in the app's own files, outside the tables
+    // (so it is never in a backup). Used for the receipt-scan key. No-op elsewhere.
+    async keepDeviceValue(name, value) {
+      if (backend !== "native") return;
+      await nativeBridge().postMessage({ op: "write", table: name, data: JSON.stringify(value === undefined ? null : value) });
+    },
+    async readDeviceValue(name) {
+      if (backend !== "native") return null;
+      try {
+        const text = await nativeBridge().postMessage({ op: "read", table: name });
+        return text ? JSON.parse(text) : null;
+      } catch (_) {
+        return null;
+      }
+    },
+
+    // iPhone app: hand a file to the iOS share sheet (Save to Files, AirDrop, Messenger…).
+    // Resolves "saved" or "cancelled".
+    shareFile(name, text) {
+      return nativeBridge().postMessage({ op: "share", name, text });
     },
 
     // ---------- PC hub (sync) ----------

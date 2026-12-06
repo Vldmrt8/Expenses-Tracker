@@ -1,11 +1,13 @@
 // ==========================================
 // RECEIPT SCAN: photo -> Google Gemini -> a draft grocery run.
 // Nothing is saved until you check the draft and tap Save.
-// The API key lives in this browser's localStorage only, so it never
-// ends up in a backup file. Only the photo is sent to Google.
+// The API key is saved once per device: in this browser's localStorage
+// (and, in the iPhone app, also in the app's own files, which iOS doesn't
+// clear). It never ends up in a backup file. Only the photo is sent to Google.
 // ==========================================
 
 const GEMINI_KEY_STORE = "homeops.geminiKey";
+const GEMINI_KEY_DEVICE = "device_scan_key"; // iPhone app file name
 const GEMINI_MODEL = "gemini-3.5-flash-lite";
 const GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/interactions";
 const SCAN_TIMEOUT_MS = 60000;
@@ -26,9 +28,23 @@ function setGeminiKey(key) {
     if (key) localStorage.setItem(GEMINI_KEY_STORE, key);
     else localStorage.removeItem(GEMINI_KEY_STORE);
   } catch (_) {}
+  if (typeof localDb !== "undefined" && localDb.native) localDb.keepDeviceValue(GEMINI_KEY_DEVICE, key || "").catch(() => {});
+}
+
+// iPhone app: if the web view's storage was cleared, bring the key back from the app's files
+async function restoreGeminiKey() {
+  if (getGeminiKey() || typeof localDb === "undefined" || !localDb.native) return;
+  const key = await localDb.readDeviceValue(GEMINI_KEY_DEVICE);
+  if (key && typeof key === "string") {
+    try {
+      localStorage.setItem(GEMINI_KEY_STORE, key);
+    } catch (_) {}
+  }
 }
 
 // ---------- entry points ----------
+// Stays synchronous so the photo picker opens straight from the tap (the key
+// was already brought back at startup, see restoreGeminiKey).
 function startReceiptScan() {
   if (!getGeminiKey()) {
     openScanSettings({ thenScan: true });

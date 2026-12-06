@@ -144,7 +144,122 @@ function computeFeedStockKg() {
 // Transfers are the only wallet rows without a ledger line.
 // ==========================================
 
-const LEDGER_DOMAIN = { transport: "transport", personal: "personal", piggery: "piggery", bill: "bill", "grocery-run": "grocery", "money-in": "cashflow" };
+const LEDGER_DOMAIN = { transport: "transport", personal: "personal", piggery: "piggery", bill: "bill", "grocery-run": "grocery", "money-in": "cashflow", credit: "credit", "credit-start": "credit" };
+
+// ==========================================
+// CREDIT: loans you took, loans you gave, and things bought on installment.
+//   credits row: kind "borrowed" | "lent" | "financed",
+//                plan "installments" | "once" (one due date) | "flexible" (any amount, any day;
+//                due_date is only an optional "finish by" target, never a reminder)
+//   Ledger lines point at it:
+//     ref_type "credit-start" → the money borrowed (in), lent (out) or the down payment (out)
+//     ref_type "credit"       → each payment you made, or each repayment you collected;
+//                               `units` = how many installments it covers (default 1)
+//   Payments you make and money you lend count as spending ("Credit & Loans");
+//   money you borrow or collect back is money in ("Cash Inflow").
+// ==========================================
+const CREDIT_CATEGORY = "Credit & Loans";
+const CREDIT_FREQUENCIES = [["Weekly", "Weekly"], ["Every 2 weeks", "Every 2 weeks"], ["Monthly", "Monthly"], ["Quarterly", "Every 3 months"], ["Yearly", "Yearly"]];
+
+/** The date `n` periods after `dateStr` (month steps keep the day, clamped to the month's last day). */
+function addCreditPeriod(dateStr, frequency, n) {
+  const d = parseLocalDate(dateStr);
+  if (!d) return null;
+  const days = { Weekly: 7, "Every 2 weeks": 14 }[frequency];
+  if (days) {
+    d.setDate(d.getDate() + days * n);
+    return formatLocalDate(d);
+  }
+  const months = { Monthly: 1, Quarterly: 3, Yearly: 12 }[frequency] || 1;
+  const day = d.getDate();
+  const target = new Date(d.getFullYear(), d.getMonth() + months * n, 1);
+  const last = new Date(target.getFullYear(), target.getMonth() + 1, 0).getDate();
+  target.setDate(Math.min(day, last));
+  return formatLocalDate(target);
+}
+
+function creditLines(creditId) {
+  return getUnifiedExpensesList().filter((e) => (e.refType === "credit" || e.refType === "credit-start") && String(e.refId) === String(creditId));
+}
+
+/** Everything the screens need to know about one credit, worked out from its payments. */
+function creditState(c) {
+  const lines = creditLines(c.id);
+  const payments = lines
+    .filter((e) => e.refType === "credit")
+    .sort((a, b) => String(a.date || "").localeCompare(String(b.date || "")) || Number(a.id) - Number(b.id));
+  const start = lines.find((e) => e.refType === "credit-start") || null;
+  const inst = c.plan === "installments";
+  const flex = c.plan === "flexible";
+  const prior = inst ? Math.max(0, c.priorPaid || 0) : 0;
+  const priorAmount = inst ? prior * (c.each || 0) : Math.max(0, c.priorAmount || 0);
+  const paidUnits = prior + sumBy(payments, (p) => p.units);
+  const paidAmount = priorAmount + sumBy(payments, (p) => p.amount);
+  const total = Number(c.total || 0);
+  const remaining = Math.max(0, total - paidAmount);
+  const done = inst ? (c.count > 0 && paidUnits >= c.count) || (total > 0 && remaining < 0.005) : total > 0 && remaining < 0.005;
+  const nextDue = done || flex ? null : inst ? addCreditPeriod(c.firstDue, c.frequency, paidUnits) : c.dueDate;
+  const nextAmount = done ? 0 : inst ? Math.min(c.each || remaining, remaining || c.each) : remaining;
+  const pct = inst ? (c.count > 0 ? Math.min(1, paidUnits / c.count) : 0) : total > 0 ? Math.min(1, paidAmount / total) : 0;
+  const lastDue = inst && c.count > 0 ? addCreditPeriod(c.firstDue, c.frequency, c.count - 1) : c.dueDate;
+  const daysToDue = nextDue ? daysBetweenToday(nextDue) : null;
+  return {
+    owe: c.kind !== "lent",
+    inst,
+    flex,
+    target: flex ? c.dueDate || null : null,
+    payments,
+    start,
+    prior,
+    priorAmount,
+    paidUnits,
+    paidAmount,
+    total,
+    remaining,
+    done,
+    nextDue,
+    nextAmount,
+    pct,
+    lastDue,
+    daysToDue,
+    overdue: daysToDue !== null && daysToDue < 0,
+    lastPaid: payments.length ? payments[payments.length - 1].date : null,
+  };
+}
+
+/** Amount that falls due on or before the end of month `ym` (overdue included). */
+function creditDueByMonthEnd(c, s, ym) {
+  if (s.done) return 0;
+  const [y, m] = ym.split("-").map(Number);
+  const end = formatLocalDate(new Date(y, m, 0));
+  if (!s.inst) return s.nextDue && s.nextDue <= end ? s.remaining : 0;
+  let sum = 0;
+  let left = s.remaining;
+  for (let k = s.paidUnits; k < c.count && left > 0.005; k++) {
+    const d = addCreditPeriod(c.firstDue, c.frequency, k);
+    if (!d || d > end) break;
+    const amt = Math.min(c.each, left);
+    sum += amt;
+    left -= amt;
+  }
+  return sum;
+}
+
+/** Which payment (1-based, counting installments) a credit ledger line was. */
+function creditPaymentNumber(c, s, lineId) {
+  let n = s.prior;
+  for (const p of s.payments) {
+    n += p.units;
+    if (String(p.id) === String(lineId)) return n;
+  }
+  return null;
+}
+
+const CREDIT_KIND_TEXT = {
+  borrowed: { label: "I borrowed", short: "Loan", who: "Lender", icon: "hand-coins" },
+  lent: { label: "I lent", short: "Lent out", who: "Borrower", icon: "handshake" },
+  financed: { label: "Installment", short: "Installment", who: "Pay to", icon: "car" },
+};
 
 function ledgerRefOf(row) {
   if (row.ref_type || row.refType) return { type: row.ref_type || row.refType, id: row.ref_id ?? row.refId };
@@ -303,6 +418,8 @@ const DELETE_WORDS = {
   grocery: "grocery item",
   wallet: "wallet",
   transfer: "transfer",
+  credit: "credit",
+  "credit-payment": "payment",
 };
 const RECORD_TABLE = { transport: "transport_expenses", personal: "personal_expenses", piggery: "piggery_expenses" };
 
@@ -315,7 +432,15 @@ async function buildDeletePlan(domain, id, opts = {}) {
     planDelete(plan, RECORD_TABLE[domain], [rec]);
     for (const line of await ledgerLinesFor(domain, id)) await planLedgerLine(plan, line);
     title = rec.route || rec.item || rec.mode || "record";
-  } else if (domain === "grocery-run" || domain === "bill-payment" || domain === "money-in" || domain === "ledger") {
+  } else if (domain === "credit") {
+    const c = (await rowsWhere("credits", { id }))[0];
+    if (!c) return null;
+    planDelete(plan, "credits", [c]);
+    if (opts.withPayments) {
+      for (const t of ["credit-start", "credit"]) for (const line of await ledgerLinesFor(t, id)) await planLedgerLine(plan, line);
+    }
+    title = c.title || c.party;
+  } else if (domain === "grocery-run" || domain === "bill-payment" || domain === "money-in" || domain === "ledger" || domain === "credit-payment") {
     const line = (await rowsWhere("expense_ledger", { id }))[0];
     if (!line) return null;
     await planLedgerLine(plan, line);
@@ -383,6 +508,8 @@ function describePlan(domain, plan) {
   if (domain === "wallet") lines.push("Records paid from it stay in your ledger.");
   if (domain === "grocery") lines.push("Only the item is removed from your list. Past grocery runs stay in the ledger.");
   if (plan.updates.some((u) => u.table === "recurring_bills")) lines.push("The bill goes back to unpaid.");
+  if (domain === "credit" && !n("expense_ledger")) lines.push("Its money in and out stays in your ledger and wallets.");
+  if (domain === "credit-payment") lines.push("The credit counts one payment less.");
   return lines.join("\n") || "This can be undone right after.";
 }
 

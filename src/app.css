@@ -1793,3 +1793,151 @@ input[type="search"]::-webkit-search-cancel-button {
     @apply inline-block rounded-lg bg-white px-2 py-1 font-semibold text-ink text-[13px] break-all select-all;
   }
 }
+
+/* =========================================================
+   Credit: progress rings, cards, and the optional piggery tracker
+   ========================================================= */
+@layer components {
+  .shortcuts {
+    @apply grid grid-flow-col auto-cols-[19%] gap-2 overflow-x-auto no-scrollbar -mx-4 px-4;
+  }
+  .band-indigo { background: linear-gradient(180deg, theme("colors.indigo.50"), #fff); }
+  .tag-credit {
+    @apply bg-indigo-100 text-indigo-700;
+  }
+  .f-readout.is-multi {
+    @apply block h-auto py-3 text-[13.5px] leading-snug font-medium text-slate-600;
+  }
+  .f-readout.is-multi b {
+    @apply font-bold text-ink;
+  }
+
+  /* Ring: one segment per installment, or one arc */
+  .cr-ring {
+    @apply relative inline-flex shrink-0 items-center justify-center;
+  }
+  .cr-ring svg {
+    @apply absolute inset-0 w-full h-full overflow-visible;
+  }
+  .cr-seg,
+  .cr-track,
+  .cr-fill {
+    fill: none;
+    stroke-width: 11;
+  }
+  .cr-ring.is-big .cr-seg,
+  .cr-ring.is-big .cr-track,
+  .cr-ring.is-big .cr-fill {
+    stroke-width: 9;
+  }
+  .cr-seg {
+    stroke: theme("colors.forest.100");
+  }
+  .cr-seg.is-paid {
+    stroke: theme("colors.mint.500");
+    animation: cr-seg-in 0.42s var(--ease-out) both;
+    animation-delay: var(--d, 0ms);
+  }
+  .cr-seg.is-next {
+    stroke: theme("colors.sun.400");
+    animation: cr-pulse 1.8s ease-in-out infinite;
+  }
+  .cr-seg.is-late {
+    stroke: theme("colors.rose.500");
+    animation: cr-pulse 1.4s ease-in-out infinite;
+  }
+  .cr-track {
+    stroke: theme("colors.forest.100");
+  }
+  .cr-fill {
+    stroke: theme("colors.mint.500");
+    stroke-linecap: round;
+    animation: cr-fill 0.9s var(--ease-out) both;
+  }
+  .cr-fill.is-late {
+    stroke: theme("colors.rose.500");
+  }
+  .cr-center {
+    @apply relative flex flex-col items-center leading-none text-ink;
+  }
+  .cr-num {
+    @apply font-display text-[15px] font-bold tabular;
+  }
+  .cr-pct {
+    @apply text-[10px] font-bold text-slate-500 ml-px;
+  }
+  .cr-ring.is-big .cr-num {
+    @apply text-[30px];
+  }
+  .cr-ring.is-big .cr-pct {
+    @apply text-[15px];
+  }
+  .cr-count {
+    @apply mt-1.5 text-[11.5px] font-semibold text-slate-500 tabular;
+  }
+  .cr-ring.is-done .cr-num {
+    @apply text-mint-600;
+  }
+
+  .credit-card {
+    @apply bg-white rounded-[22px] border border-forest-100/70 p-4 text-left flex flex-col gap-3 cursor-pointer transition-shadow hover:shadow-card focus-visible:outline focus-visible:outline-2 focus-visible:outline-forest-500;
+  }
+  .credit-card.is-late {
+    @apply border-rose-200;
+  }
+  .credit-card.is-done {
+    @apply bg-canvas/60;
+  }
+  .cc-kind {
+    @apply inline-flex items-center gap-1 h-[20px] px-1.5 rounded-md text-[10.5px] font-bold uppercase tracking-wide bg-indigo-50 text-indigo-700;
+  }
+  .cc-kind.is-owed {
+    @apply bg-mint-100 text-mint-700;
+  }
+  .cc-progress {
+    @apply flex items-baseline justify-between gap-2 text-[12px] font-semibold text-slate-500;
+  }
+  .cc-foot {
+    @apply flex items-center justify-between gap-3 pt-3 border-t border-slate-100;
+  }
+  .cc-pay {
+    @apply shrink-0 h-9 px-4 rounded-full bg-forest-800 text-white text-[13px] font-bold;
+  }
+  .cc-pay.is-collect {
+    @apply bg-mint-600;
+  }
+  .credit-hero {
+    @apply flex items-center gap-5;
+  }
+  /* "Pay all ₱X" shortcut under the amount on any-amount credits */
+  .cr-all {
+    @apply inline-flex items-center gap-1.5 h-8 px-3.5 -mt-1 rounded-full bg-indigo-50 text-indigo-700 text-[12.5px] font-semibold tabular ring-1 ring-inset ring-indigo-200;
+  }
+  .cr-all:hover {
+    @apply bg-indigo-100;
+  }
+}
+
+@keyframes cr-seg-in {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes cr-fill {
+  from {
+    stroke-dasharray: 0 400;
+  }
+}
+@keyframes cr-pulse {
+  50% {
+    opacity: 0.45;
+  }
+}
+
+/* Piggery switched off in Settings → Trackers */
+.no-piggery [data-module="piggery"] {
+  display: none !important;
+}
+.no-piggery [data-span-solo] {
+  grid-column: span 2 / span 2;
+}

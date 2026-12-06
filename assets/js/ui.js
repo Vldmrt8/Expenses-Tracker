@@ -39,6 +39,8 @@ function openAddSheet() {
 function openMoreSheet() {
   const poolEl = document.getElementById("more-pool-value");
   if (poolEl) poolEl.textContent = formatPHP(appState.monthlyPool);
+  const trackersEl = document.getElementById("more-trackers-value");
+  if (trackersEl) trackersEl.textContent = trackerOn("piggery") ? "All shown" : "Piggery hidden";
   openSheet("more-sheet");
 }
 
@@ -416,12 +418,17 @@ async function refreshDataSummary() {
     if (note) note.textContent = "Restoring replaces the records on the PC with the backup, for every connected device. Backups made on a phone or another computer work too.";
     const erase = document.getElementById("data-erase-label");
     if (erase) erase.textContent = h.local ? "Erase all data on this PC" : "Erase all data on your PC";
+  } else if (localDb.native) {
+    const intro = document.getElementById("data-intro");
+    if (intro) intro.textContent = "Everything is saved in the HomeOps app on this phone. Download a backup now and then: it opens the share sheet, so you can save it to Files or send it to yourself.";
+    const where = document.getElementById("data-where");
+    if (where) where.textContent = "Stored in the HomeOps app";
   }
 
   const counts = localDb.counts();
   const records =
     counts.expense_ledger + counts.groceries + counts.recurring_bills + counts.transport_expenses +
-    counts.personal_expenses + counts.piggery_expenses + counts.cash_transactions + counts.pigs;
+    counts.personal_expenses + counts.piggery_expenses + counts.cash_transactions + counts.pigs + (counts.credits || 0);
   const parts = [`${records.toLocaleString()} records`, `${counts.accounts} wallets`];
   const est = await localDb.estimateUsage();
   if (est && est.usage) parts.push(`${(est.usage / 1024 / 1024).toFixed(1)} MB used`);
@@ -461,6 +468,24 @@ async function downloadBackup() {
   const payload = localDb.exportAll();
   const stamp = formatLocalDate(new Date());
   const fileName = `homeops-backup-${stamp}.json`;
+
+  // iPhone app: the iOS share sheet (Save to Files, AirDrop, Messenger…)
+  if (localDb.native) {
+    try {
+      const result = await localDb.shareFile(fileName, JSON.stringify(payload, null, 2));
+      if (result !== "saved") return;
+      try {
+        localStorage.setItem(LAST_BACKUP_KEY, String(Date.now()));
+      } catch (_) {}
+      refreshDataSummary();
+      showToast("Backup saved.", "success");
+    } catch (err) {
+      console.error(err);
+      showToast("Couldn't create the backup file.", "danger");
+    }
+    return;
+  }
+
   const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
 
   try {
@@ -585,7 +610,9 @@ Object.assign(window, {
 // ---------- Installable app, opens without the server ----------
 // Browsers only allow this on https or on this computer (localhost / 127.0.0.1);
 // on a phone over plain http (Wi-Fi address) it is skipped and the app still works.
-if ("serviceWorker" in navigator && window.isSecureContext) {
+// The iPhone app (ios/) skips it too: its files are already on the phone.
+const inIosApp = !!(window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.homeops);
+if ("serviceWorker" in navigator && window.isSecureContext && !inIosApp) {
   window.addEventListener("load", () => {
     navigator.serviceWorker.register("sw.js").catch((err) => console.warn("Offline mode is off:", err.message));
   });

@@ -147,6 +147,8 @@ desktop-app/               HomeOps.cs (tray app), MakeIcons.cs, app.ico, stop.ic
 scripts/serve.js           small server (PORT, HOST and DATA_DIR can be set; DATA_DIR turns on the hub)
 scripts/hub.js             PC hub: the shared records, phone pairing, daily copies
 scripts/build-desktop-app.ps1  builds HomeOps.exe, the icons and the Desktop shortcuts
+ios/                       the iPhone app (Xcode project that wraps the web app); see ios/README.md
+.github/workflows/ios-ipa.yml  builds the iPhone app into an unsigned .ipa on GitHub Actions
 src/app.css                stylesheet source (compiled to assets/css/app.css)
 tailwind.config.js         brand colours and fonts
 assets/img/                logo and app icons

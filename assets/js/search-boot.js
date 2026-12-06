@@ -32,7 +32,7 @@ function handleGlobalSearch(q) {
     (e.category && e.category.toLowerCase().includes(query))
   ).slice(0, 3);
 
-  const pMatch = (appState.pigs || []).filter(p =>
+  const pMatch = !trackerOn("piggery") ? [] : (appState.pigs || []).filter(p =>
     (p.name && p.name.toLowerCase().includes(query)) ||
     (p.feedType && p.feedType.toLowerCase().includes(query))
   ).slice(0, 3);
@@ -47,7 +47,11 @@ function handleGlobalSearch(q) {
     (pe.notes && pe.notes.toLowerCase().includes(query))
   ).slice(0, 3);
 
-  const totalResults = gMatch.length + bMatch.length + eMatch.length + pMatch.length + tMatch.length + peMatch.length;
+  const cMatch = (appState.credits || []).filter(c =>
+    `${c.title} ${c.party} ${c.notes}`.toLowerCase().includes(query)
+  ).slice(0, 3);
+
+  const totalResults = gMatch.length + bMatch.length + cMatch.length + eMatch.length + pMatch.length + tMatch.length + peMatch.length;
 
   if (totalResults === 0) {
     box.innerHTML = `
@@ -101,6 +105,27 @@ function handleGlobalSearch(q) {
             <span class="text-xs font-bold text-slate-900">${formatPHP(b.budgeted)}</span>
             <span class="block text-[9px] font-bold ${b.status === 'Paid' ? 'text-emerald-600' : 'text-amber-600'}">${b.status}</span>
           </div>
+        </div>
+      `;
+    });
+  }
+
+  if (cMatch.length > 0) {
+    html += `
+      <div class="px-2.5 py-1 text-[10px] font-black uppercase text-slate-500 tracking-wider flex items-center gap-1.5 mt-1 border-t border-slate-100 pt-1.5">
+        <i data-lucide="landmark" class="w-3 h-3 text-indigo-600"></i> Credit
+      </div>
+    `;
+    cMatch.forEach(c => {
+      const st = creditState(c);
+      html += `
+        <div class="p-2.5 rounded-xl hover:bg-slate-50 cursor-pointer flex items-center justify-between transition group"
+             onclick="inspectCredit('${jsArg(c.id)}'); closeGlobalSearch();">
+          <div>
+            <div class="text-xs font-bold text-slate-900 group-hover:text-forest-900">${esc(creditName(c))}</div>
+            <div class="text-[10px] text-slate-500">${esc(c.party)} • ${st.done ? "Paid off" : `${formatPHP(st.remaining)} left`}</div>
+          </div>
+          <span class="text-[10px] font-bold text-slate-500 group-hover:text-forest-900">${st.inst ? `${st.paidUnits}/${c.count}` : `${Math.round(st.pct * 100)}%`}</span>
         </div>
       `;
     });
@@ -235,6 +260,7 @@ window.addEventListener("DOMContentLoaded", async () => {
   // Step 4: Upgrade older records to exact ledger links, then load everything
   try { await migrateLedgerLinks(); } catch (e) { console.warn("Ledger link upgrade skipped", e); }
   await reloadState();
+  if (typeof restoreGeminiKey === "function") restoreGeminiKey().catch(() => {});
 
   // Step 5: Final icon pass on dynamically rendered elements
   if (typeof lucide !== "undefined") lucide.createIcons();

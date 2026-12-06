@@ -95,6 +95,7 @@ const CATEGORY_STYLE = {
   "Personal Use": { icon: "user-round", tone: "bg-pink-100 text-pink-700", color: "#EC4899", label: "Personal" },
   "Piggery & Feeds": { icon: "piggy-bank", tone: "bg-sun-100 text-sun-700", color: "#F2AE14", label: "Piggery" },
   "Cash Inflow": { icon: "arrow-down-left", tone: "bg-forest-100 text-forest-700", color: "#165F41", label: "Money in" },
+  "Credit & Loans": { icon: "landmark", tone: "bg-indigo-100 text-indigo-700", color: "#6366F1", label: "Credit" },
 };
 function catStyle(cat) {
   return CATEGORY_STYLE[cat] || { icon: "receipt-text", tone: "bg-slate-100 text-slate-600", color: "#94A3B8", label: cat || "Other" };
@@ -111,6 +112,7 @@ const VIEW = {
   transport: { month: getCurrentMonthString(), today: false, search: "", filters: { mode: "all", wallet: "all" }, sort: "recent", limit: 30 },
   personal: { month: getCurrentMonthString(), today: false, search: "", filters: { person: "all", wallet: "all" }, sort: "recent", limit: 30 },
   piggery: { month: getCurrentMonthString(), today: false, search: "", filters: { category: "all" }, sort: "recent", limit: 30, sub: "overview" },
+  credit: { search: "", filters: { type: "all" }, sort: "due", limit: 60 },
 };
 
 const SORTS = {
@@ -184,6 +186,11 @@ function filterDefs(tab) {
         ],
         sorts: ["recent", "oldest", "amount"],
       };
+    case "credit":
+      return {
+        groups: [{ key: "type", label: "Show", options: [["all", "All"], ["owe", "I owe"], ["owed", "Owed to me"]] }],
+        sorts: ["due", "amount", "name"],
+      };
     case "piggery":
       return {
         today: true,
@@ -203,6 +210,7 @@ const SEARCH_HINT = {
   transport: "Search trips",
   personal: "Search items",
   piggery: "Search purchases",
+  credit: "Search credit",
 };
 
 const VIEW_MODES = {
@@ -527,6 +535,7 @@ function renderView(tab, { animate = false } = {}) {
     transport: renderTransportView,
     personal: renderPersonalView,
     piggery: renderPiggeryView,
+    credit: renderCreditView,
   };
   const fn = fns[tab];
   if (!fn) return;
@@ -675,8 +684,25 @@ function renderHome() {
     const n = daysBetweenToday(gr.estDepletion);
     if (n <= 3) up.push({ n: n + 0.5, html: miniRow({ iconName: "shopping-basket", tone: "bg-mint-100 text-mint-700", title: gr.name, sub: n < 0 ? "Probably ran out" : n === 0 ? "Runs out today" : `Runs out in ${n} day${n === 1 ? "" : "s"}`, right: formatPHP(gr.estPrice || gr.initialPrice), onclick: `inspectGrocery('${jsArg(gr.id)}')` }) });
   });
+  (appState.credits || []).forEach((c) => {
+    const s = creditState(c);
+    if (s.done || s.daysToDue === null || s.daysToDue > 7) return;
+    const n = s.daysToDue;
+    up.push({
+      n: n + 0.1,
+      html: miniRow({
+        iconName: s.owe ? "landmark" : "hand-coins",
+        tone: n < 0 ? "bg-rose-100 text-rose-700" : "bg-indigo-100 text-indigo-700",
+        title: s.owe ? creditName(c) : `Collect from ${c.party}`,
+        sub: `${s.inst ? `${s.owe ? "Payment" : "Repayment"} ${s.paidUnits + 1} of ${c.count} · ` : ""}${dueText(s.nextDue)}`,
+        right: formatPHP(s.nextAmount),
+        onclick: `inspectCredit('${jsArg(c.id)}')`,
+        tag: n < 0 ? "tag-bad" : n <= 2 ? "tag-warn" : "",
+      }),
+    });
+  });
   const feed = feedOutlook();
-  if (feed.daily > 0 && feed.daysLeft <= 7) {
+  if (trackerOn("piggery") && feed.daily > 0 && feed.daysLeft <= 7) {
     up.push({ n: feed.daysLeft - 0.2, html: miniRow({ iconName: "wheat", tone: "bg-sun-100 text-sun-700", title: "Lawog stock", sub: feed.daysLeft <= 0 ? "Out of feed — restock" : `About ${feed.daysLeft} day${feed.daysLeft === 1 ? "" : "s"} left`, right: `${feed.stock.toFixed(1)} kg`, onclick: "switchTab('piggery'); setPiggerySub('feeds')" }) });
   }
   up.sort((a, b) => a.n - b.n);
@@ -684,7 +710,7 @@ function renderHome() {
   if (upHost) {
     upHost.innerHTML = `
       <div class="card-head"><h3 class="card-title">Coming up</h3><span class="tag ${up.length ? "tag-warn" : "tag-ok"}">${up.length ? `${up.length} to watch` : "All clear"}</span></div>
-      ${up.length ? `<div class="-mx-1">${up.slice(0, 6).map((u) => u.html).join("")}</div>` : `<p class="text-[13px] text-slate-500 py-4">No bills due, groceries running out or feed running low this week.</p>`}`;
+      ${up.length ? `<div class="-mx-1">${up.slice(0, 6).map((u) => u.html).join("")}</div>` : `<p class="text-[13px] text-slate-500 py-4">No bills or payments due, collections, or groceries running out this week.</p>`}`;
   }
 
   // Last 7 days
@@ -1047,12 +1073,57 @@ function billLane(b) {
   return "later";
 }
 
+// Credit payments you owe also show in Bills as reminders (they're entered once, in Credit)
+function creditDuesForBills() {
+  const st = VIEW.bills;
+  if (st.filters.frequency !== "all") return [];
+  return (appState.credits || [])
+    .map((c) => ({ c, s: creditState(c) }))
+    .filter(({ c, s }) => s.owe && !s.done && s.nextDue && (!st.search || `${c.title} ${c.party}`.toLowerCase().includes(st.search)))
+    .sort((a, b) => String(a.s.nextDue).localeCompare(String(b.s.nextDue)));
+}
+
+function creditDueLane(s) {
+  if (s.daysToDue < 0) return "overdue";
+  if (s.daysToDue <= 7) return "soon";
+  return "later";
+}
+
+function creditDueCard({ c, s }, i) {
+  const lane = creditDueLane(s);
+  return `<div class="kcard anim-in cursor-pointer" style="--i:${Math.min(i, 12)}" role="button" tabindex="0" onclick="inspectCredit('${jsArg(c.id)}')" onkeydown="if(event.key==='Enter'){inspectCredit('${jsArg(c.id)}')}">
+    <div class="kcard-top"><span class="kcard-title">${esc(creditName(c))}</span><span class="tag tag-credit">${icon("landmark", "w-3 h-3")}Credit</span></div>
+    <div class="kcard-amount">${formatPHP(s.nextAmount)}</div>
+    <div class="kcard-foot">
+      <span class="text-[12px] font-semibold ${lane === "overdue" ? "text-rose-600" : "text-slate-500"}">${dueText(s.nextDue)}${s.inst ? ` · ${s.paidUnits + 1}/${c.count}` : ""}</span>
+      <button type="button" class="pressable h-8 px-3 rounded-full bg-forest-800 text-white text-[12px] font-bold" onclick="event.stopPropagation(); openCreditPayForm('${jsArg(c.id)}')">Pay</button>
+    </div>
+  </div>`;
+}
+
+function creditDueRow({ c, s }, i) {
+  const lane = creditDueLane(s);
+  return rowHTML(
+    {
+      icon: "landmark",
+      tone: lane === "overdue" ? "bg-rose-100 text-rose-700" : "bg-indigo-100 text-indigo-700",
+      title: creditName(c),
+      sub: `Credit · ${s.inst ? `payment ${s.paidUnits + 1} of ${c.count} · ` : ""}${dueText(s.nextDue)}`,
+      cols: [esc(c.party || "—"), esc(shortDate(s.nextDue))],
+      amount: formatPHP(s.nextAmount),
+      onclick: `inspectCredit('${jsArg(c.id)}')`,
+    },
+    i
+  );
+}
+
 function renderBillsView() {
   const st = VIEW.bills;
   let list = [...(appState.bills || [])];
   if (st.filters.frequency !== "all") list = list.filter((b) => b.frequency === st.filters.frequency);
   if (st.search) list = list.filter((b) => (b.name || "").toLowerCase().includes(st.search));
   list = sortList(list, st.sort, { date: (b) => b.dueDate, amount: (b) => b.actual || b.budgeted, name: (b) => b.name, due: (b) => b.dueDate });
+  const dues = creditDuesForBills();
 
   const all = appState.bills || [];
   const pending = all.filter((b) => b.status !== "Paid");
@@ -1062,7 +1133,7 @@ function renderBillsView() {
     statHTML("Paid this cycle", formatPHP(sumBy(all.filter((b) => b.status === "Paid"), (b) => b.actual || b.budgeted)), `${all.filter((b) => b.status === "Paid").length} settled`, false, 2);
 
   const host = document.getElementById("bills-view");
-  if (!list.length) {
+  if (!list.length && !dues.length) {
     host.innerHTML = emptyHTML({ iconName: "calendar-clock", title: "No bills yet", text: st.search || activeFilterCount("bills") ? "No bills match your search or filters." : "Add power, water or internet once. Each time you pay, it moves to the next due date.", action: "openAddBillModal()", actionLabel: "New bill" });
     return;
   }
@@ -1077,10 +1148,13 @@ function renderBillsView() {
     host.innerHTML = `<div class="board">${lanes
       .map(([k, title, bg, dot]) => {
         const items = list.filter((b) => billLane(b) === k);
-        return `<div class="lane ${bg} ${items.length ? "" : "is-empty"}">
-          <div class="lane-head"><span class="lane-title"><span class="lane-dot ${dot}"></span>${title}</span><span class="lane-count">${items.length}</span></div>
-          ${items.length ? `<p class="lane-sum">${formatPHP(sumBy(items, (b) => (k === "paid" ? b.actual || b.budgeted : b.budgeted)))}</p>` : ""}
-          ${items.length ? items.map((b) => billCard(b, i++)).join("") : `<p class="lane-empty">Nothing here</p>`}
+        const credit = dues.filter((d) => k !== "paid" && creditDueLane(d.s) === k);
+        const n = items.length + credit.length;
+        const sum = sumBy(items, (b) => (k === "paid" ? b.actual || b.budgeted : b.budgeted)) + sumBy(credit, (d) => d.s.nextAmount);
+        return `<div class="lane ${bg} ${n ? "" : "is-empty"}">
+          <div class="lane-head"><span class="lane-title"><span class="lane-dot ${dot}"></span>${title}</span><span class="lane-count">${n}</span></div>
+          ${n ? `<p class="lane-sum">${formatPHP(sum)}</p>` : ""}
+          ${n ? items.map((b) => billCard(b, i++)).join("") + credit.map((d) => creditDueCard(d, i++)).join("") : `<p class="lane-empty">Nothing here</p>`}
         </div>`;
       })
       .join("")}</div>`;
@@ -1088,9 +1162,10 @@ function renderBillsView() {
     host.innerHTML = lanes
       .map(([k, title]) => {
         const items = list.filter((b) => billLane(b) === k);
-        if (!items.length) return "";
-        return `<div class="group-label"><span>${title}</span><span class="amount">${formatPHP(sumBy(items, (b) => b.actual || b.budgeted))}</span></div>
-          <div class="list">${items.map((b) => billRow(b, i++)).join("")}</div>`;
+        const credit = dues.filter((d) => k !== "paid" && creditDueLane(d.s) === k);
+        if (!items.length && !credit.length) return "";
+        return `<div class="group-label"><span>${title}</span><span class="amount">${formatPHP(sumBy(items, (b) => b.actual || b.budgeted) + sumBy(credit, (d) => d.s.nextAmount))}</span></div>
+          <div class="list">${items.map((b) => billRow(b, i++)).join("")}${credit.map((d) => creditDueRow(d, i++)).join("")}</div>`;
       })
       .join("");
   }
@@ -1238,6 +1313,199 @@ function openPersonalRecord(id) {
     actions: [
       { label: "Edit", iconName: "pencil", style: "btn-secondary", onclick: `closeSheets(); openPersonalForm('${jsArg(p.id)}')` },
       { label: "Delete", iconName: "trash-2", style: "btn-danger-soft", onclick: `confirmDelete('personal', '${jsArg(p.id)}')` },
+    ],
+  });
+}
+
+// =====================================================
+// CREDIT — loans, installments and money lent out
+// =====================================================
+const CREDIT_EVERY = { Weekly: "a week", "Every 2 weeks": "every 2 weeks", Monthly: "a month", Quarterly: "every 3 months", Yearly: "a year" };
+
+function creditName(c) {
+  return c.title || CREDIT_KIND_TEXT[c.kind]?.short || "Credit";
+}
+
+function longDate(dateStr) {
+  const d = parseLocalDate(dateStr);
+  return d ? d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }) : "—";
+}
+
+function creditPlanText(c) {
+  if (c.plan === "flexible") return `Any amount, anytime · ${formatPHP(c.total)}`;
+  if (c.plan !== "installments") return `Pay back once · ${formatPHP(c.total)}`;
+  return `${formatPHP(c.each)} ${CREDIT_EVERY[c.frequency] || c.frequency.toLowerCase()} × ${c.count}`;
+}
+
+/**
+ * Progress ring. Installment plans get one segment per payment (paid = green,
+ * the next one = yellow, or red when it's late); long plans and one-time
+ * paybacks get a single arc. Segments fill in one after another on open.
+ */
+function creditRing(c, s, size = 64, big = false) {
+  const R = 52;
+  const C = 2 * Math.PI * R;
+  const segs = s.inst && c.count > 1 && c.count <= 60 ? c.count : 0;
+  let arcs = "";
+  if (segs) {
+    const step = C / segs;
+    const gap = Math.min(3.2, step * 0.28);
+    const len = Math.max(0.6, step - gap);
+    for (let i = 0; i < segs; i++) {
+      const state = i < s.paidUnits ? "paid" : i === s.paidUnits && !s.done ? (s.overdue ? "late" : "next") : "todo";
+      arcs += `<circle class="cr-seg is-${state}" cx="60" cy="60" r="${R}" stroke-dasharray="${len.toFixed(2)} ${(C - len).toFixed(2)}" stroke-dashoffset="${(-i * step).toFixed(2)}" style="--d:${Math.min(i, 40) * 22}ms"/>`;
+    }
+  } else {
+    arcs = `<circle class="cr-track" cx="60" cy="60" r="${R}"/>`;
+    if (s.pct > 0) arcs += `<circle class="cr-fill ${s.overdue ? "is-late" : ""}" cx="60" cy="60" r="${R}" stroke-dasharray="${(s.pct * C).toFixed(2)} ${C.toFixed(2)}"/>`;
+  }
+  let pct = Math.round(s.pct * 100);
+  if (!s.done && pct >= 100) pct = 99;
+  const label = s.done ? icon("check", big ? "w-7 h-7" : "w-5 h-5") : `${pct}<span class="cr-pct">%</span>`;
+  return `<span class="cr-ring ${big ? "is-big" : ""} ${s.done ? "is-done" : ""}" style="width:${size}px;height:${size}px" role="img" aria-label="${s.done ? "Paid off" : `${pct}% paid${s.inst ? `, ${s.paidUnits} of ${c.count} payments` : ""}`}">
+    <svg viewBox="0 0 120 120" aria-hidden="true"><g transform="rotate(-90 60 60)">${arcs}</g></svg>
+    <span class="cr-center"><span class="cr-num">${label}</span>${big && s.inst && !s.done ? `<span class="cr-count">${s.paidUnits} of ${c.count}</span>` : ""}</span>
+  </span>`;
+}
+
+function creditCard(c, s, i) {
+  const kind = CREDIT_KIND_TEXT[c.kind] || CREDIT_KIND_TEXT.borrowed;
+  const late = s.overdue;
+  const progress = s.inst ? `${s.paidUnits} of ${c.count} ${s.owe ? "paid" : "collected"}` : `${formatPHP(s.paidAmount)} of ${formatPHP(s.total)}`;
+  const foot = s.done
+    ? `<span class="tag tag-ok">${icon("check", "w-3 h-3")}Paid off</span><span class="text-[12px] text-slate-500">${s.lastPaid ? `Last ${shortDate(s.lastPaid)}` : ""}</span>`
+    : s.flex
+    ? `<span class="min-w-0">
+         <span class="block text-[11.5px] text-slate-500">${s.owe ? "Pay any amount" : "Collect any amount"}</span>
+         <span class="block text-[14px] font-bold text-ink tabular truncate">${s.lastPaid ? `Last ${shortDate(s.lastPaid)}` : "Nothing yet"}${s.target ? ` <span class="font-semibold text-slate-500 text-[12px]">· aim ${esc(shortDate(s.target))}</span>` : ""}</span>
+       </span>
+       <button type="button" class="pressable cc-pay ${s.owe ? "" : "is-collect"}" onclick="event.stopPropagation(); openCreditPayForm('${jsArg(c.id)}')">${s.owe ? "Pay" : "Collect"}</button>`
+    : `<span class="min-w-0">
+         <span class="block text-[11.5px] text-slate-500">${s.owe ? "Next payment" : "Next collection"}</span>
+         <span class="block text-[14px] font-bold text-ink tabular truncate">${formatPHP(s.nextAmount)} <span class="font-semibold ${late ? "text-rose-600" : "text-slate-500"} text-[12px]">· ${esc(dueText(s.nextDue))}</span></span>
+       </span>
+       <button type="button" class="pressable cc-pay ${s.owe ? "" : "is-collect"}" onclick="event.stopPropagation(); openCreditPayForm('${jsArg(c.id)}')">${s.owe ? "Pay" : "Collect"}</button>`;
+  return `<div class="credit-card ${late ? "is-late" : ""} ${s.done ? "is-done" : ""} anim-in" style="--i:${Math.min(i, 12)}" role="button" tabindex="0"
+      onclick="inspectCredit('${jsArg(c.id)}')" onkeydown="if(event.key==='Enter'){inspectCredit('${jsArg(c.id)}')}">
+    <div class="flex items-center gap-3.5">
+      ${creditRing(c, s, 64)}
+      <div class="min-w-0 flex-1">
+        <span class="cc-kind ${s.owe ? "" : "is-owed"}">${icon(kind.icon, "w-3 h-3")}${s.owe ? (c.kind === "financed" ? "Installment" : "I owe") : "Owed to me"}</span>
+        <span class="block text-[15px] font-semibold text-ink leading-snug truncate mt-1">${esc(creditName(c))}</span>
+        <span class="block text-[12px] text-slate-500 truncate">${esc(c.party || "—")} · ${esc(creditPlanText(c))}</span>
+      </div>
+    </div>
+    <div class="cc-progress"><span>${progress}</span><span class="tabular">${s.done ? formatPHP(s.total) : `${formatPHP(s.remaining)} left`}</span></div>
+    <div class="cc-foot">${foot}</div>
+  </div>`;
+}
+
+function renderCreditView() {
+  const st = VIEW.credit;
+  const all = (appState.credits || []).map((c) => ({ c, s: creditState(c) }));
+  const active = all.filter((x) => !x.s.done);
+  const owe = active.filter((x) => x.s.owe);
+  const owed = active.filter((x) => !x.s.owe);
+  const ym = getCurrentMonthString();
+  const dueMonth = sumBy(owe, (x) => creditDueByMonthEnd(x.c, x.s, ym));
+  const people = new Set(owed.map((x) => (x.c.party || "").toLowerCase())).size;
+  document.getElementById("credit-stats").innerHTML =
+    statHTML("You still owe", formatPHP(sumBy(owe, (x) => x.s.remaining)), `${owe.length} active`, true, 0) +
+    statHTML("Owed to you", formatPHP(sumBy(owed, (x) => x.s.remaining)), owed.length ? `${people} ${people === 1 ? "person" : "people"}` : "Nothing lent out", false, 1) +
+    statHTML(`Due by end of ${monthLabel(ym, true).split(" ")[0]}`, formatPHP(dueMonth), "Your payments, late ones included", false, 2);
+
+  let list = all;
+  if (st.filters.type === "owe") list = list.filter((x) => x.s.owe);
+  if (st.filters.type === "owed") list = list.filter((x) => !x.s.owe);
+  if (st.search) list = list.filter((x) => `${x.c.title} ${x.c.party} ${x.c.notes}`.toLowerCase().includes(st.search));
+  list = sortList(list, st.sort, { date: (x) => x.s.nextDue || "9999", amount: (x) => x.s.remaining, name: (x) => creditName(x.c), due: (x) => (x.s.done ? "9999" : x.s.nextDue || "9998") });
+
+  const host = document.getElementById("credit-view");
+  if (!list.length) {
+    host.innerHTML = emptyHTML({
+      iconName: "landmark",
+      title: all.length ? "Nothing matches" : "No credit yet",
+      text: all.length ? "No loans or installments match your search or filters." : "Log money you borrowed or lent, or something you're paying in installments. Each payment fills its ring until it's paid off.",
+      action: "openCreditForm()",
+      actionLabel: "New credit",
+    });
+    return;
+  }
+  const groups = [
+    ["Overdue", list.filter((x) => !x.s.done && x.s.overdue)],
+    ["In progress", list.filter((x) => !x.s.done && !x.s.overdue)],
+    ["Paid off", list.filter((x) => x.s.done)],
+  ];
+  let i = 0;
+  host.innerHTML = groups
+    .filter(([, items]) => items.length)
+    .map(
+      ([title, items]) => `<div class="group-label"><span>${title}</span><span class="amount">${title === "Paid off" ? `${items.length} done` : `${formatPHP(sumBy(items, (x) => x.s.remaining))} left`}</span></div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3">${items.map((x) => creditCard(x.c, x.s, i++)).join("")}</div>`
+    )
+    .join("");
+}
+
+function inspectCredit(id) {
+  const c = (appState.credits || []).find((x) => String(x.id) === String(id));
+  if (!c) return;
+  const s = creditState(c);
+  const kind = CREDIT_KIND_TEXT[c.kind] || CREDIT_KIND_TEXT.borrowed;
+  const extra = c.principal > 0 ? s.total + c.downPayment - c.principal : 0;
+  const fields = [
+    ["Type", kind.label],
+    [kind.who, c.party || "—"],
+    ["Plan", creditPlanText(c)],
+    ...(s.inst ? [["Payments", `${s.paidUnits} of ${c.count} ${s.owe ? "paid" : "collected"}`]] : []),
+    ...(!s.done && s.nextDue ? [["Next due", `${longDate(s.nextDue)} · ${dueText(s.nextDue)}`]] : []),
+    ...(s.inst && s.lastDue ? [["Last payment due", longDate(s.lastDue)]] : []),
+    ...(s.flex && s.target ? [["Aim to finish by", longDate(s.target)]] : []),
+    ...(s.flex && s.payments.length ? [[s.owe ? "Payments made" : "Repayments", `${s.payments.length} · last ${longDate(s.lastPaid)}`]] : []),
+    ...(c.principal > 0 ? [[c.kind === "financed" ? "Item price" : c.kind === "lent" ? "Lent" : "Borrowed", formatPHP(c.principal)]] : []),
+    ...(c.downPayment > 0 ? [["Down payment", formatPHP(c.downPayment)]] : []),
+    ...(extra > 0.005 ? [[s.owe ? "Interest & fees" : "Interest earned", formatPHP(extra)]] : []),
+    ...(c.startDate ? [["Started", longDate(c.startDate)]] : []),
+    ...(c.notes ? [["Note", c.notes]] : []),
+  ];
+  const moves = [...s.payments].reverse().map((p) => {
+    const n = creditPaymentNumber(c, s, p.id);
+    const label = s.inst ? (p.units === 1 ? `${s.owe ? "Payment" : "Repayment"} ${n} of ${c.count}` : p.units === 0 ? "Partial payment" : `Payments ${n - p.units + 1}–${n} of ${c.count}`) : s.owe ? "Payment" : "Repayment";
+    return { e: p, title: label, sign: s.owe ? "−" : "+", cls: s.owe ? "" : "text-mint-600" };
+  });
+  if (s.start) moves.push({ e: s.start, title: c.kind === "borrowed" ? "Money borrowed" : c.kind === "lent" ? "Money lent" : "Down payment", sign: c.kind === "borrowed" ? "+" : "−", cls: c.kind === "borrowed" ? "text-mint-600" : "" });
+  const movesHTML = moves.length
+    ? `<div class="list mt-2">${moves
+        .map((m) => `<button type="button" class="row" onclick="inspectExpense('${jsArg(m.e.id)}')">
+            <span class="row-main"><span class="row-title block">${esc(m.title)}</span><span class="row-sub block">${esc(dayLabel(m.e.date))} · ${esc(walletLabel(m.e.method))}</span></span>
+            <span class="row-amount ${m.cls}">${m.sign}${formatPHP(m.e.amount)}</span>
+          </button>`)
+        .join("")}</div>`
+    : `<p class="text-[13px] text-slate-500 mt-2">No money has moved yet.</p>`;
+  const body = `
+    <div class="credit-hero">
+      ${creditRing(c, s, 132, true)}
+      <div class="min-w-0">
+        <p class="text-[12.5px] font-semibold text-slate-500">${s.owe ? "Paid so far" : "Collected so far"}</p>
+        <p class="font-display text-[28px] font-bold text-ink tabular leading-tight">${formatPHP(s.paidAmount)}</p>
+        <p class="text-[13px] text-slate-500 mt-0.5">of ${formatPHP(s.total)}${s.done ? "" : ` · <b class="text-ink">${formatPHP(s.remaining)}</b> left`}</p>
+        ${s.done ? `<span class="tag tag-ok mt-2.5">${icon("check", "w-3 h-3")}Paid off</span>` : s.flex ? `<span class="tag tag-muted mt-2.5">${icon("coins", "w-3 h-3")}Any amount, anytime</span>` : `<span class="tag ${s.overdue ? "tag-bad" : s.daysToDue <= 7 ? "tag-warn" : "tag-muted"} mt-2.5">${esc(dueText(s.nextDue))} · ${formatPHP(s.nextAmount)}</span>`}
+      </div>
+    </div>
+    <dl class="detail-fields mt-4">${fields.map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${esc(v)}</dd></div>`).join("")}</dl>
+    <p class="text-[12.5px] font-semibold text-slate-500 mt-5">Money moved</p>
+    ${movesHTML}
+    ${s.prior ? `<p class="text-[12px] text-slate-500 mt-2">Plus ${s.prior} payment${s.prior === 1 ? "" : "s"} (${formatPHP(s.prior * c.each)}) made before you started tracking it here.</p>` : ""}
+    ${!s.inst && s.priorAmount > 0 ? `<p class="text-[12px] text-slate-500 mt-2">Plus ${formatPHP(s.priorAmount)} ${s.owe ? "paid" : "collected"} before you started tracking it here.</p>` : ""}`;
+  openRecordSheet({
+    iconName: kind.icon,
+    tone: s.overdue ? "bg-rose-100 text-rose-700" : "bg-indigo-100 text-indigo-700",
+    title: creditName(c),
+    subtitle: `${s.owe ? (c.kind === "financed" ? "Installment" : "I owe") : "Owed to me"} · ${c.party || ""}`,
+    bodyHTML: body,
+    actions: [
+      ...(s.done ? [] : [{ label: s.owe ? "Pay" : "Collect", iconName: s.owe ? "check" : "hand-coins", style: "btn-primary", onclick: `closeSheets(); openCreditPayForm('${jsArg(c.id)}')` }]),
+      { label: "Edit", iconName: "pencil", style: "btn-secondary", onclick: `closeSheets(); openCreditForm('${jsArg(c.id)}')` },
+      { label: "Delete", iconName: "trash-2", style: "btn-danger-soft", onclick: `closeSheets(); openCreditDeleteChoice('${jsArg(c.id)}')` },
     ],
   });
 }
@@ -1542,6 +1810,28 @@ function receiptData(e) {
     header = "OFFICIAL RECEIPT";
     sub = b ? b.name : cleanRefTag(e.desc);
     lines = [{ name: `${b ? b.name : "Bill"} payment`, detail: b ? `${b.frequency} bill` : "", amount: e.amount }];
+  } else if (ref === "credit" || ref === "credit-start") {
+    const c = find(appState.credits);
+    const s = c ? creditState(c) : null;
+    const name = c ? creditName(c) : cleanRefTag(e.desc);
+    const party = c ? c.party : "";
+    if (ref === "credit-start") {
+      const kind = c ? c.kind : e.isInflow ? "borrowed" : "lent";
+      header = kind === "borrowed" ? "LOAN RECEIVED" : kind === "lent" ? "CASH LOANED OUT" : "DOWN PAYMENT";
+      sub = kind === "borrowed" ? `From ${party}` : kind === "lent" ? `To ${party}` : party;
+      lines = [{ name, detail: c && c.plan === "installments" ? creditPlanText(c) : "", amount: e.amount }];
+    } else {
+      const n = c ? creditPaymentNumber(c, s, e.id) : null;
+      const units = e.units;
+      const which = s && s.inst && n ? (units === 1 ? `${n} of ${c.count}` : units > 1 ? `${n - units + 1}–${n} of ${c.count}` : "partial") : "";
+      header = e.isInflow ? "ACKNOWLEDGMENT RECEIPT" : "PAYMENT RECEIPT";
+      sub = e.isInflow ? `From ${party}` : party || "Credit";
+      lines = [{ name, detail: which ? `${e.isInflow ? "Repayment" : "Payment"} ${which}` : "", amount: e.amount }];
+    }
+    if (e.isInflow) {
+      totalLabel = "AMOUNT RECEIVED";
+      docLabel = "AR#";
+    }
   } else if (e.isInflow || ref === "money-in") {
     header = "ACKNOWLEDGMENT RECEIPT";
     sub = "Money in";
@@ -1596,7 +1886,7 @@ function receiptHTML(e) {
     </div>`;
 }
 
-const REF_TAB = { transport: ["transport", "Transport"], personal: ["personal", "Personal"], piggery: ["piggery", "Piggery"], bill: ["bills", "Bills"], "grocery-run": ["grocery", "Groceries"], "money-in": ["cashflow", "Wallets"] };
+const REF_TAB = { transport: ["transport", "Transport"], personal: ["personal", "Personal"], piggery: ["piggery", "Piggery"], bill: ["bills", "Bills"], "grocery-run": ["grocery", "Groceries"], "money-in": ["cashflow", "Wallets"], credit: ["credit", "Credit"], "credit-start": ["credit", "Credit"] };
 
 function inspectExpense(id) {
   const e = getUnifiedExpensesList().find((x) => String(x.id) === String(id));
@@ -1620,6 +1910,9 @@ function inspectExpense(id) {
   } else if (ref === "grocery-run") {
     actions.push({ label: "Edit", iconName: "pencil", style: "btn-secondary", onclick: `closeSheets(); editGroceryRun('${jsArg(e.id)}')` });
     actions.push({ label: "Delete run", iconName: "trash-2", style: "btn-danger-soft", onclick: `confirmDelete('grocery-run', '${jsArg(e.id)}')` });
+  } else if (ref === "credit" || ref === "credit-start") {
+    if (exists(appState.credits)) actions.push({ label: "Open credit", iconName: "landmark", style: "btn-secondary", onclick: `closeSheets(); inspectCredit('${jsArg(e.refId)}')` });
+    actions.push({ label: "Delete", iconName: "trash-2", style: "btn-danger-soft", onclick: `confirmDelete('${ref === "credit" ? "credit-payment" : "ledger"}', '${jsArg(e.id)}')` });
   } else if (ref === "money-in") {
     actions.push({ label: "Edit", iconName: "pencil", style: "btn-secondary", onclick: `closeSheets(); openMoneyInForm('${jsArg(e.id)}')` });
     actions.push({ label: "Delete", iconName: "trash-2", style: "btn-danger-soft", onclick: `confirmDelete('money-in', '${jsArg(e.id)}')` });

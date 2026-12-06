@@ -79,11 +79,13 @@
             <p class="side-heading">Trackers</p>
             <button onclick="switchTab('grocery')" class="nav-btn side-link" data-tab="grocery"><i data-lucide="shopping-basket" class="w-[18px] h-[18px]"></i><span>Groceries</span></button>
             <button onclick="switchTab('bills')" class="nav-btn side-link" data-tab="bills"><i data-lucide="calendar-clock" class="w-[18px] h-[18px]"></i><span>Bills</span></button>
+            <button onclick="switchTab('credit')" class="nav-btn side-link" data-tab="credit"><i data-lucide="landmark" class="w-[18px] h-[18px]"></i><span>Credit</span></button>
             <button onclick="switchTab('transport')" class="nav-btn side-link" data-tab="transport"><i data-lucide="bus" class="w-[18px] h-[18px]"></i><span>Transport</span></button>
             <button onclick="switchTab('personal')" class="nav-btn side-link" data-tab="personal"><i data-lucide="user-round" class="w-[18px] h-[18px]"></i><span>Personal</span></button>
-            <button onclick="switchTab('piggery')" class="nav-btn side-link" data-tab="piggery"><i data-lucide="piggy-bank" class="w-[18px] h-[18px]"></i><span>Piggery</span></button>
+            <button onclick="switchTab('piggery')" class="nav-btn side-link" data-tab="piggery" data-module="piggery"><i data-lucide="piggy-bank" class="w-[18px] h-[18px]"></i><span>Piggery</span></button>
             <p class="side-heading">Settings</p>
             <button onclick="openBudgetCeilingModal()" class="side-link"><i data-lucide="gauge" class="w-[18px] h-[18px]"></i><span>Monthly budget</span></button>
+            <button onclick="openTrackersForm()" class="side-link"><i data-lucide="layout-grid" class="w-[18px] h-[18px]"></i><span>Trackers</span></button>
             <button onclick="openDataSheet()" class="side-link"><i data-lucide="hard-drive-download" class="w-[18px] h-[18px]"></i><span>Backup &amp; data</span></button>
           </nav>
         </div>
@@ -138,12 +140,13 @@
 
           <div id="home-hero"></div>
 
-          <div class="md:hidden grid grid-cols-5 gap-2 pt-1">
+          <div class="md:hidden shortcuts pt-1">
             <button class="shortcut" onclick="switchTab('grocery')"><span class="shortcut-icon bg-mint-100 text-mint-700"><i data-lucide="shopping-basket" class="w-6 h-6"></i></span><span>Groceries</span></button>
             <button class="shortcut" onclick="switchTab('bills')"><span class="shortcut-icon bg-sky-100 text-sky-700"><i data-lucide="calendar-clock" class="w-6 h-6"></i></span><span>Bills</span></button>
+            <button class="shortcut" onclick="switchTab('credit')"><span class="shortcut-icon bg-indigo-100 text-indigo-700"><i data-lucide="landmark" class="w-6 h-6"></i></span><span>Credit</span></button>
             <button class="shortcut" onclick="switchTab('transport')"><span class="shortcut-icon bg-orange-100 text-orange-700"><i data-lucide="bus" class="w-6 h-6"></i></span><span>Transport</span></button>
             <button class="shortcut" onclick="switchTab('personal')"><span class="shortcut-icon bg-pink-100 text-pink-700"><i data-lucide="user-round" class="w-6 h-6"></i></span><span>Personal</span></button>
-            <button class="shortcut" onclick="switchTab('piggery')"><span class="shortcut-icon bg-sun-100 text-sun-700"><i data-lucide="piggy-bank" class="w-6 h-6"></i></span><span>Piggery</span></button>
+            <button class="shortcut" onclick="switchTab('piggery')" data-module="piggery"><span class="shortcut-icon bg-sun-100 text-sun-700"><i data-lucide="piggy-bank" class="w-6 h-6"></i></span><span>Piggery</span></button>
           </div>
 
           <div id="home-wallets"></div>
@@ -255,6 +258,21 @@
           <div id="personal-view"></div>
         </section>
 
+        <!-- ================= CREDIT ================= -->
+        <section id="tab-credit" class="tab-content hidden">
+          <div class="page-head">
+            <div>
+              <h2 class="page-title">Credit</h2>
+              <p class="page-sub">Loans, installments and money you lent out.</p>
+            </div>
+            <button onclick="openCreditForm()" class="btn-primary hidden md:inline-flex"><i data-lucide="plus" class="w-4 h-4 text-mint-300"></i><span>New credit</span></button>
+          </div>
+          <div id="credit-stats" class="stat-strip"></div>
+          <button onclick="openCreditForm()" class="btn-secondary w-full md:hidden"><i data-lucide="plus" class="w-4 h-4"></i><span>New credit</span></button>
+          <div data-toolbar="credit"></div>
+          <div id="credit-view"></div>
+        </section>
+
         <!-- ================= PIGGERY ================= -->
         <section id="tab-piggery" class="tab-content hidden">
           <div class="page-head">
@@ -289,7 +307,7 @@
         <button onclick="switchTab('expenses')" class="mobile-nav-btn dock-btn" data-tab="expenses"><i data-lucide="receipt-text"></i><span>Ledger</span></button>
         <div class="flex items-start justify-center h-full"><button onclick="openAddSheet()" class="dock-fab" aria-label="Add record"><i data-lucide="plus"></i></button></div>
         <button onclick="switchTab('cashflow')" class="mobile-nav-btn dock-btn" data-tab="cashflow"><i data-lucide="wallet"></i><span>Wallets</span></button>
-        <button onclick="openMoreSheet()" id="dock-more-btn" class="dock-btn" data-more-tabs="grocery,bills,transport,personal,piggery"><i data-lucide="layout-grid"></i><span>More</span></button>
+        <button onclick="openMoreSheet()" id="dock-more-btn" class="dock-btn" data-more-tabs="grocery,bills,credit,transport,personal,piggery"><i data-lucide="layout-grid"></i><span>More</span></button>
       </div>
     </nav>
 
@@ -309,10 +327,11 @@
           <button class="tile" onclick="sheetAction('openBillForm')"><span class="tile-icon bg-sky-100 text-sky-700"><i data-lucide="calendar-clock" class="w-5 h-5"></i></span><span class="tile-label">Bill<span class="tile-sub">Power, water, internet</span></span></button>
           <button class="tile" onclick="sheetAction('openTransportForm')"><span class="tile-icon bg-orange-100 text-orange-700"><i data-lucide="bus" class="w-5 h-5"></i></span><span class="tile-label">Transport<span class="tile-sub">Fare, fuel, parking</span></span></button>
           <button class="tile" onclick="sheetAction('openPersonalForm')"><span class="tile-icon bg-pink-100 text-pink-700"><i data-lucide="user-round" class="w-5 h-5"></i></span><span class="tile-label">Personal<span class="tile-sub">For one family member</span></span></button>
-          <button class="tile" onclick="sheetAction('openPiggeryForm')"><span class="tile-icon bg-sun-100 text-sun-700"><i data-lucide="wheat" class="w-5 h-5"></i></span><span class="tile-label">Piggery purchase<span class="tile-sub">Feeds, meds, supplies</span></span></button>
+          <button class="tile" onclick="sheetAction('openCreditModal')"><span class="tile-icon bg-indigo-100 text-indigo-700"><i data-lucide="landmark" class="w-5 h-5"></i></span><span class="tile-label">Credit<span class="tile-sub">Loan, lending, installment</span></span></button>
           <button class="tile" onclick="sheetAction('openMoneyInForm')"><span class="tile-icon bg-forest-100 text-forest-700"><i data-lucide="arrow-down-to-line" class="w-5 h-5"></i></span><span class="tile-label">Money in<span class="tile-sub">Salary, sales, deposits</span></span></button>
+          <button class="tile col-span-2 flex-row items-center" onclick="sheetAction('openPiggeryForm')" data-module="piggery"><span class="tile-icon bg-sun-100 text-sun-700"><i data-lucide="wheat" class="w-5 h-5"></i></span><span class="tile-label">Piggery purchase<span class="tile-sub">Feeds, meds, supplies</span></span></button>
         </div>
-        <button class="list-row mt-2" onclick="sheetAction('openPigForm')"><span class="row-icon"><i data-lucide="piggy-bank" class="w-[18px] h-[18px]"></i></span><span class="flex-1">New pig profile</span><i data-lucide="chevron-right" class="w-4 h-4 text-slate-300"></i></button>
+        <button class="list-row mt-2" onclick="sheetAction('openPigForm')" data-module="piggery"><span class="row-icon"><i data-lucide="piggy-bank" class="w-[18px] h-[18px]"></i></span><span class="flex-1">New pig profile</span><i data-lucide="chevron-right" class="w-4 h-4 text-slate-300"></i></button>
         <button class="list-row" onclick="sheetAction('openWalletForm')"><span class="row-icon"><i data-lucide="landmark" class="w-[18px] h-[18px]"></i></span><span class="flex-1">New wallet or bank account</span><i data-lucide="chevron-right" class="w-4 h-4 text-slate-300"></i></button>
         </div>
       </div>
@@ -333,10 +352,12 @@
           <button class="tile" onclick="sheetTab('bills')"><span class="tile-icon bg-sky-100 text-sky-700"><i data-lucide="calendar-clock" class="w-5 h-5"></i></span><span class="tile-label">Bills<span class="tile-sub">Due dates and payments</span></span></button>
           <button class="tile" onclick="sheetTab('transport')"><span class="tile-icon bg-orange-100 text-orange-700"><i data-lucide="bus" class="w-5 h-5"></i></span><span class="tile-label">Transport<span class="tile-sub">Trips and fares</span></span></button>
           <button class="tile" onclick="sheetTab('personal')"><span class="tile-icon bg-pink-100 text-pink-700"><i data-lucide="user-round" class="w-5 h-5"></i></span><span class="tile-label">Personal<span class="tile-sub">Per-person spending</span></span></button>
-          <button class="tile col-span-2 flex-row items-center" onclick="sheetTab('piggery')"><span class="tile-icon bg-sun-100 text-sun-700"><i data-lucide="piggy-bank" class="w-5 h-5"></i></span><span class="tile-label">Piggery<span class="tile-sub">Pigs, feeding schedule, feed stock</span></span></button>
+          <button class="tile" onclick="sheetTab('credit')" data-span-solo><span class="tile-icon bg-indigo-100 text-indigo-700"><i data-lucide="landmark" class="w-5 h-5"></i></span><span class="tile-label">Credit<span class="tile-sub">Loans and installments</span></span></button>
+          <button class="tile" onclick="sheetTab('piggery')" data-module="piggery"><span class="tile-icon bg-sun-100 text-sun-700"><i data-lucide="piggy-bank" class="w-5 h-5"></i></span><span class="tile-label">Piggery<span class="tile-sub">Pigs, feeding schedule, feed stock</span></span></button>
         </div>
         <h4 class="mt-6 mb-1 text-[12px] font-semibold text-slate-500">Settings</h4>
         <button class="list-row" onclick="closeSheets(); openBudgetCeilingModal()"><span class="row-icon"><i data-lucide="gauge" class="w-[18px] h-[18px]"></i></span><span class="flex-1">Monthly budget</span><span id="more-pool-value" class="text-[13px] text-slate-500 tabular"></span><i data-lucide="chevron-right" class="w-4 h-4 text-slate-300"></i></button>
+        <button class="list-row" onclick="closeSheets(); openTrackersForm()"><span class="row-icon"><i data-lucide="layout-grid" class="w-[18px] h-[18px]"></i></span><span class="flex-1">Trackers</span><span id="more-trackers-value" class="text-[13px] text-slate-500"></span><i data-lucide="chevron-right" class="w-4 h-4 text-slate-300"></i></button>
         <button class="list-row" onclick="closeSheets(); openScanSettings()"><span class="row-icon"><i data-lucide="scan-line" class="w-[18px] h-[18px]"></i></span><span class="flex-1">Receipt scanning</span><i data-lucide="chevron-right" class="w-4 h-4 text-slate-300"></i></button>
         <button class="list-row" onclick="closeSheets(); openDataSheet()"><span class="row-icon"><i data-lucide="hard-drive-download" class="w-[18px] h-[18px]"></i></span><span class="flex-1">Backup &amp; data</span><i data-lucide="chevron-right" class="w-4 h-4 text-slate-300"></i></button>
         </div>
