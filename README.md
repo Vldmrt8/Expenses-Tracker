@@ -114,6 +114,8 @@ In Edge or Chrome on the computer you can also use **Install HomeOps** from the 
 ## Wise and US dollars
 
 - **Wallets → Wallet → Wise** makes one card with a dollar balance and a peso balance, totalled in pesos.
+- A wallet named Wise that was saved as a plain wallet shows **Add dollars and today's rate**. It becomes the pesos
+  side ("Wise pesos") and keeps its records.
 - You type the rate ($1 = ₱…) and can change it anytime. Totals follow the new rate; past records keep the rate
   they were saved with.
 - **Money in** can be in dollars (a foreign salary). The ledger shows it in pesos.

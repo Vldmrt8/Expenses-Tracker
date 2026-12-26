@@ -1586,7 +1586,7 @@ async function renameWallet(acc, name) {
   await localDb.from("cash_transactions").update({ account_name: name }).eq("account_name", acc.name);
 }
 
-function openWalletForm(id) {
+function openWalletForm(id, { wise: toWise = false } = {}) {
   const a = id ? (appState.accounts || []).find((x) => String(x.id) === String(id)) : null;
   if (a && a.group) return openWiseForm(a.group);
   openForm({
@@ -1598,9 +1598,9 @@ function openWalletForm(id) {
     band: "band-forest",
     hero: `<div data-w-block="plain">${F.hero("balance", a ? a.balance : "", { label: a ? "Balance right now" : "Starting balance", note: a ? "change only to correct it" : "" })}</div>`,
     body: `
-      ${F.picks("type", a ? a.type : "Physical Wallet", a ? WALLET_TYPES.filter(([v]) => v !== "Wise") : WALLET_TYPES, { label: "Type" })}
+      ${F.picks("type", toWise ? "Wise" : a ? a.type : "Physical Wallet", WALLET_TYPES, { label: "Type" })}
       ${F.text("name", a ? a.name : "", { label: "Name", placeholder: "e.g. Cash on hand, BPI Savings", autofocus: !a })}
-      ${a ? "" : `<div data-w-block="wise" class="space-y-4 hidden">${wiseFields()}</div>`}`,
+      <div data-w-block="wise" class="space-y-4 hidden">${wiseFields(null, a)}${a ? `<p class="f-info">${icon("info", "w-4 h-4 shrink-0")}<span>${esc(a.name)} has ${formatPHP(a.balance)} now. If part of that was dollars, type the dollars and lower the pesos. Past records stay as they are.</span></p>` : ""}</div>`,
     submitLabel: a ? "Save wallet" : "Add wallet",
     onChange() {
       const wise = fv("type") === "Wise";
@@ -1611,7 +1611,7 @@ function openWalletForm(id) {
       if (wise) wisePreview();
     },
     async onSubmit() {
-      if (!a && fv("type") === "Wise") return saveWise(null);
+      if (fv("type") === "Wise") return saveWise(null, a);
       const name = fv("name");
       if (!need(name, "Give the wallet a name.")) return false;
       const clash = (appState.accounts || []).find((x) => x.name.trim().toLowerCase() === name.toLowerCase() && (!a || String(x.id) !== String(a.id)));
@@ -1657,11 +1657,12 @@ function openWiseForm(group) {
   });
 }
 
-async function saveWise(group) {
+/** `from` is a plain peso wallet being turned into a Wise one: it becomes the pesos side. */
+async function saveWise(group, from = null) {
   const name = fv("name") || "Wise";
   const rate = fnum("rate");
   const names = { USD: `${name} dollars`, PHP: `${name} pesos` };
-  const mine = group ? walletGroup(group) : [];
+  const mine = group ? walletGroup(group) : from ? [from] : [];
   if (!need(rate > 0, "Type today's rate: how many pesos one dollar is.")) return false;
   const clash = (appState.accounts || []).find((x) => !mine.includes(x) && [name, names.USD, names.PHP].some((n) => n.toLowerCase() === x.name.trim().toLowerCase() || n.toLowerCase() === x.group.toLowerCase()));
   if (!need(!clash, `You already have a wallet called ${clash?.group || clash?.name}.`)) return false;
@@ -1675,7 +1676,7 @@ async function saveWise(group) {
   }
   if (rate !== rateFor("USD")) await saveRate("USD", rate);
   await reloadState();
-  showToast(group ? `Saved ${name}.` : `Added ${name}.`, "success");
+  showToast(group ? `Saved ${name}.` : from ? `${name} now holds dollars and pesos.` : `Added ${name}.`, "success");
   return true;
 }
 
@@ -1756,7 +1757,7 @@ function openTransferForm(opts) {
         ${F.wallet("to", to0.name, { label: "To", required: true, inflow: true, summary: false })}
       </div>
       <div class="f-row">
-        ${F.money("fee", "", { label: "Fee", note: "if any" })}
+        ${F.money("fee", "", { label: "Transfer fee", note: "if any" })}
         <div id="tr-received-box" class="hidden">${F.money("received", "", { label: "Received", note: "if you know it" })}</div>
       </div>
       <div id="tr-mode-box" class="hidden">${F.picks("feeMode", "inside", [["inside", "Taken from amount"], ["top", "Added on top"]], { label: "How is the fee charged?", size: "is-seg" })}</div>
@@ -1790,7 +1791,7 @@ function openTransferForm(opts) {
       document.getElementById("tr-sum").innerHTML = same
         ? `<div class="sum-row"><span>Pick two different wallets.</span></div>`
         : row(`Leaves ${h.from.name}`, m(t.leaves, fromCur)) +
-          (h.fee > 0 ? row(`Fee${fromCur !== "PHP" && t.feePHP ? `, counts as ${formatPHP(t.feePHP)} spent` : ", counts as spending"}`, m(t.fee, fromCur)) : "") +
+          row(!(h.fee > 0) ? "Transfer fee" : `Fee${fromCur !== "PHP" && t.feePHP ? `, counts as ${formatPHP(t.feePHP)} spent` : ", counts as spending"}`, m(t.fee || 0, fromCur)) +
           (cross ? row("Converted", m(t.converted, fromCur)) + row("Rate you get", t.rate ? `${rateText(t.rate)} a dollar` : "—") : "") +
           row(`Arrives in ${h.to.name}`, m(t.arrives, toCur), "is-total") +
           (h.amount > 0 ? row(`${h.to.name} after this`, m(Number(h.to.balance) + t.arrives, toCur)) : "");

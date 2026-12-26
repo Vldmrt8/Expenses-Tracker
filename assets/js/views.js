@@ -963,12 +963,27 @@ function wiseCardHTML(group) {
   </div>`;
 }
 
+/** A wallet called Wise that was saved as a plain peso wallet, before Wise wallets could hold dollars. */
+function plainWise() {
+  return (appState.accounts || []).find((a) => !a.group && currencyOf(a) === "PHP" && /\bwise\b/i.test(a.name)) || null;
+}
+function plainWiseHTML(a) {
+  return `<div class="wise on-hero">
+    <button type="button" class="wise-head" onclick="openWalletSheet('${jsArg(a.id)}')">
+      <span class="wise-icon">${icon("globe", "w-5 h-5")}</span><span class="wise-name">${esc(a.name)}</span><span class="wise-total">${bigMoney(a.balance)}</span>
+    </button>
+    <button type="button" class="wise-row" onclick="openWalletForm('${jsArg(a.id)}', { wise: true })"><span class="wise-cur">${icon("dollar", "w-5 h-5")}</span><span class="wise-text"><b>US dollar</b><span>Not set up yet</span></span></button>
+    <button type="button" class="btn-primary w-full mt-3" onclick="openWalletForm('${jsArg(a.id)}', { wise: true })">${icon("plus", "w-5 h-5")}<span>Add dollars and today's rate</span></button>
+  </div>`;
+}
+
 function renderWalletsView() {
   const st = VIEW.cashflow;
   const accounts = appState.accounts || [];
   const total = sumBy(accounts, walletInPHP);
   const groups = [...new Set(accounts.filter((a) => a.group).map((a) => a.group))];
-  const others = walletEntries({ groups: false });
+  const plain = plainWise();
+  const others = walletEntries({ groups: false }).filter((w) => !plain || w.title !== plain.name);
   const hasUSD = accounts.some((a) => currencyOf(a) === "USD");
   const host = document.getElementById("cashflow-wallets");
   host.innerHTML = accounts.length
@@ -976,8 +991,8 @@ function renderWalletsView() {
          <div><p class="wtotal-label">Everything, in pesos</p><p class="wtotal-value">${bigMoney(total)}</p></div>
          ${hasUSD ? `<button type="button" class="rate-chip" onclick="openRateForm()"><span>$1 = <b>${rateText(rateFor("USD"))}</b></span><span class="rate-day">${esc(dayLabel((appState.fxRates.USD || {}).date).toLowerCase())}</span>${icon("pencil", "w-4 h-4")}</button>` : ""}
        </div>
-       <div class="wgrid ${groups.length && others.length ? "is-two" : ""}">
-         ${groups.map(wiseCardHTML).join("")}
+       <div class="wgrid ${(groups.length || plain) && others.length ? "is-two" : ""}">
+         ${groups.map(wiseCardHTML).join("")}${plain ? plainWiseHTML(plain) : ""}
          ${others.length ? `<div class="list">${others.map((w, i) => rowHTML(w, i)).join("")}</div>` : ""}
        </div>`
     : emptyHTML({ iconName: "wallet", title: "No wallets yet", text: "Records work without one. Add a wallet and linked records keep its balance right, and you get a warning before you overspend it.", action: "openAccountModal()", actionLabel: "Add a wallet" });
@@ -1131,7 +1146,7 @@ function openWalletSheet(id) {
     extraHTML: walletMovesHTML([a]),
     actions: a.group
       ? [{ label: `Open ${a.group}`, iconName: "globe", style: "btn-secondary", onclick: `openWiseSheet('${jsArg(a.group)}')` }, activity]
-      : [activity, { label: "Edit", iconName: "pencil", style: "btn-secondary", onclick: `closeSheets(); openWalletForm('${jsArg(a.id)}')` }, { label: "Delete", iconName: "trash-2", style: "btn-danger-soft", onclick: `confirmDelete('wallet', '${jsArg(a.id)}')` }],
+      : [...(a === plainWise() ? [{ label: "Add US dollars", iconName: "dollar", style: "btn-primary", onclick: `closeSheets(); openWalletForm('${jsArg(a.id)}', { wise: true })` }] : []), activity, { label: "Edit", iconName: "pencil", style: "btn-secondary", onclick: `closeSheets(); openWalletForm('${jsArg(a.id)}')` }, { label: "Delete", iconName: "trash-2", style: "btn-danger-soft", onclick: `confirmDelete('wallet', '${jsArg(a.id)}')` }],
   });
 }
 
