@@ -52,7 +52,7 @@ It uses only what's already in Windows (the .NET Framework C# compiler) and Node
 - The server listens on port 5180: `http://127.0.0.1:5180` on this PC, and the PC's Wi-Fi address for phones.
   A phone has to pair with a code first (below). Only the app's own files are served, never the rest of the project.
 - Records: `%LOCALAPPDATA%\HomeOps\data\homeops-data.json` (the same format as a backup file).
-  The first change each day keeps a copy of the day before in `dataackups` (the newest 14).
+  The first change each day keeps a copy of the day before in `data\backups` (the newest 14).
 - Records from the dev server (port 5173) or a normal browser aren't in it. Move them in with
   **Backup & data → Download backup** there, then **Restore from backup** in the desktop window.
 - Logs: `%LOCALAPPDATA%\HomeOps\logs` (`app.log`, `server.log`).
@@ -106,9 +106,20 @@ In Edge or Chrome on the computer you can also use **Install HomeOps** from the 
 - Pick a wallet and its balance goes down by that amount. If the wallet doesn't have enough,
   the app shows an error and nothing is saved, so you can pick another wallet or top it up first.
 - Deleting a linked record puts the money back in that wallet.
-- **Wallets → Transfer** moves money between two wallets (e.g. a GCash cash-out). Undoing a transfer
-  is also checked against the balance.
+- **Wallets → Move money** moves money between two wallets, with an optional fee. The fee is taken out of the
+  amount (or added on top, your choice) and counts as spending under "Transfer fees". Undoing a transfer
+  returns the fee too, and is checked against the balance.
 - Renaming a wallet carries the new name over to every record linked to it.
+
+## Wise and US dollars
+
+- **Wallets → Wallet → Wise** makes one card with a dollar balance and a peso balance, totalled in pesos.
+- You type the rate ($1 = ₱…) and can change it anytime. Totals follow the new rate; past records keep the rate
+  they were saved with.
+- **Money in** can be in dollars (a foreign salary). The ledger shows it in pesos.
+- **Convert** turns dollars into pesos, with the fee and, if you type it, the exact amount received.
+- Only USD and PHP are supported. Update every device before adding dollars: older versions of the app read
+  $1,200 as ₱1,200.
 
 ## Deleting and the ledger
 
@@ -140,6 +151,8 @@ In Edge or Chrome on the computer you can also use **Install HomeOps** from the 
 ```
 index.html                 markup for every screen and modal
 assets/js/local-db.js      on-device database (IndexedDB) with a Supabase-style query API; sends queries to the PC hub when there is one
+assets/js/icons.js         the HomeOps icon set
+assets/js/charts.js        draws the Home charts (loads assets/vendor/evil-charts.js when needed)
 assets/js/core.js          state, helpers, navigation, data loading, wallet checks
 assets/js/views.js         every screen: home, lists, boards, filters, detail sheets
 assets/js/records.js       ledger links, wallet movements, delete with undo, data upgrade
@@ -157,7 +170,8 @@ ios/                       the iPhone app (Xcode project that wraps the web app)
 src/app.css                stylesheet source (compiled to assets/css/app.css)
 tailwind.config.js         brand colours and fonts
 assets/img/                logo and app icons
-assets/fonts, assets/vendor  bundled fonts and icons so the app works offline
+assets/fonts, assets/vendor  bundled fonts and charts so the app works offline (licences in assets/vendor/LICENSES.txt)
+icons/                     every icon as an SVG file, and preview.html (made by npm run icons)
 tools/cloud-export.html    one-time export from the old Supabase version
 legacy/                    the previous online version and retired v2 scripts, for reference
 ```
@@ -169,12 +183,15 @@ After adding or changing Tailwind classes in `index.html` or the JS files, run `
 
 | Token | Hex | Use |
 | --- | --- | --- |
-| Forest 800 | `#144C36` | headline cards, active states |
-| Forest 700 | `#165F41` | primary buttons |
-| Mint 300 / 400 | `#6BE5AE` / `#3DD68C` | lively accent: logo roof, highlights, today markers |
-| Sun 400 | `#FFC93C` | warnings, piggery |
-| Canvas | `#F1F6F2` | app background |
-| Ink | `#0F241B` | text |
+| Primary | `#13734A` | buttons, selected states, groceries |
+| Spark | `#4BE0A0` | money left on Home, chart line, logo roof |
+| Hero | `#111816` | Home header, sidebar, Wise card |
+| Canvas | `#D9DDDB` | app background |
+| Box / Well | `#F8FAF9` / `#EDF1EF` | cards / areas inside a card |
+| Ink | `#121A17` | text |
+| Bad / Warn | `#B02A30` / `#855700` | overdue and delete / due soon |
+
+The colours are variables at the top of the "SILVER AND GREEN" part of `src/app.css`.
 
 Type: Bricolage Grotesque for headings and amounts, Plus Jakarta Sans for everything else.
 Motion is kept subtle (screen fade-in, list rows rising in, press feedback, count-up on the home total)

@@ -1,56 +1,22 @@
 /**
- * HomeOps design tokens.
+ * HomeOps design tokens: "Silver and Green".
  *
- * Brand palette: "forest" (deep green) as the primary and "mint" (bright,
- * lively green) as the accent, with "sun" (warm yellow) for highlights and
- * warnings. `ube` and `mango` are kept as aliases of forest and mint so any
- * older class names still resolve.
+ * The colours themselves are CSS variables at the top of the "SILVER AND GREEN"
+ * section in src/app.css. These scales keep the utility classes in step with
+ * them: forest = green, mint = the bright accent, sun = warnings, rose =
+ * problems, slate = the green-grey neutrals.
  *
  * Rebuild CSS after changing classes:  npm run build:css
  * Or keep it rebuilding while you edit: npm run dev
  */
-const forest = {
-  50: "#EFF8F3",
-  100: "#D8EFE2",
-  200: "#B3DFC7",
-  300: "#7FC8A3",
-  400: "#4AAE7E",
-  500: "#279263",
-  600: "#1A774F",
-  700: "#165F41",
-  800: "#144C36",
-  900: "#113E2D",
-  950: "#08241A",
-};
-
-const mint = {
-  50: "#EDFDF5",
-  100: "#D2F9E6",
-  200: "#A6F2CE",
-  300: "#6BE5AE",
-  400: "#3DD68C",
-  500: "#1DBF72",
-  600: "#12995B",
-  700: "#0F7A4A",
-};
-
-const sun = {
-  50: "#FFF9E8",
-  100: "#FFF1C7",
-  200: "#FFE494",
-  300: "#FFD964",
-  400: "#FFC93C",
-  500: "#F2AE14",
-  600: "#C98A00",
-  700: "#9A6A00",
-};
+const forest = { 50: "#edf1ef", 100: "#d5dcd8", 200: "#c3cdc8", 300: "#8fdcb8", 400: "#35b47e", 500: "#1f8f5c", 600: "#13734a", 700: "#13734a", 800: "#0f5e3c", 900: "#121a17", 950: "#0c1210" };
+const mint = { 50: "#e9f6ef", 100: "#d6eee2", 200: "#b5e3cb", 300: "#8fdcb8", 400: "#4be0a0", 500: "#35b47e", 600: "#13734a", 700: "#0f5e3c" };
+const sun = { 50: "#fbf3dc", 100: "#f8ebc8", 200: "#efdba0", 300: "#e6c46a", 400: "#d9a436", 500: "#c98a14", 600: "#a06a00", 700: "#855700" };
+const rose = { 50: "#fbeeee", 100: "#f7dfdf", 200: "#edc2c3", 300: "#e09b9e", 400: "#d4585e", 500: "#c23a41", 600: "#b02a30", 700: "#93222a", 800: "#741a21" };
+const slate = { 50: "#f3f6f4", 100: "#e3e9e6", 200: "#d5dcd8", 300: "#aab5af", 400: "#7d8a83", 500: "#48544e", 600: "#3c4741", 700: "#2c3632", 800: "#1d2622", 900: "#121a17" };
 
 module.exports = {
   content: ["./index.html", "./assets/js/**/*.js"],
-  safelist: [
-    // built dynamically in openConfirmModal()
-    "bg-rose-100", "text-rose-900", "bg-amber-100", "text-amber-900", "bg-forest-100", "text-forest-900",
-  ],
   theme: {
     extend: {
       fontFamily: {
@@ -61,16 +27,18 @@ module.exports = {
         forest,
         mint,
         sun,
-        ube: forest, // alias kept for older markup
-        mango: mint, // alias kept for older markup
-        ink: "#0F241B",
-        canvas: "#F1F6F2",
+        rose,
+        slate,
+        ink: "var(--ink)",
+        canvas: "var(--bg)",
+        box: "var(--box)",
+        well: "var(--well)",
       },
       boxShadow: {
-        "2xs": "0 1px 2px rgba(17, 62, 45, 0.05)",
-        card: "0 1px 2px rgba(17, 62, 45, 0.04), 0 4px 16px -8px rgba(17, 62, 45, 0.10)",
-        dock: "0 -1px 0 rgba(17, 62, 45, 0.06), 0 -12px 32px -16px rgba(17, 62, 45, 0.18)",
-        fab: "0 10px 24px -8px rgba(22, 95, 65, 0.5)",
+        "2xs": "0 1px 2px rgba(12, 18, 16, 0.05)",
+        card: "0 1px 2px rgba(12, 18, 16, 0.04), 0 4px 16px -8px rgba(12, 18, 16, 0.10)",
+        dock: "0 -1px 0 rgba(12, 18, 16, 0.06), 0 -12px 32px -16px rgba(12, 18, 16, 0.18)",
+        fab: "0 10px 24px -8px rgba(19, 115, 74, 0.5)",
       },
     },
   },

@@ -141,10 +141,20 @@ function computeFeedStockKg() {
 //     money-in                         → itself
 // Every wallet movement points at its ledger line:
 //   cash_transactions.ref_type = "ledger", ref_id = ledger line id
-// Transfers are the only wallet rows without a ledger line.
+// Transfers are the only wallet rows without a ledger line of their own:
+//   cash_transactions.type = "Transfer", account_id = from, ref_id = to
+//     amount   → everything that left the "from" wallet, fee included
+//     received → what reached the "to" wallet, in that wallet's currency
+//     fee      → the fee, in the "from" wallet's currency
+//   A fee also gets a ledger line (ref_type "transfer-fee", ref_id = the
+//   transfer), so it counts as spending. Old transfers have none of these.
+// Wallets in another currency: cash_transactions.amount is in the wallet's
+// currency and php_amount in pesos; the ledger line is in pesos with
+// fx_amount / fx_currency / fx_rate beside it.
 // ==========================================
 
-const LEDGER_DOMAIN = { transport: "transport", personal: "personal", piggery: "piggery", bill: "bill", "grocery-run": "grocery", "money-in": "cashflow", credit: "credit", "credit-start": "credit" };
+const LEDGER_DOMAIN = { transport: "transport", personal: "personal", piggery: "piggery", bill: "bill", "grocery-run": "grocery", "money-in": "cashflow", credit: "credit", "credit-start": "credit", "transfer-fee": "cashflow" };
+const FEE_CATEGORY = "Transfer fees";
 
 // ==========================================
 // CREDIT: loans you took, loans you gave, and things bought on installment.
@@ -303,8 +313,19 @@ function nowTimeFor(date) {
   return date === getTodayString() ? getCleanTimeString() : "";
 }
 
-/** Adds a ledger line and, when a wallet is chosen, moves its balance. */
-async function writeMoney({ refType, refId = null, date, category, description, amount, method, notes = "", inflow = false, time }) {
+/**
+ * Adds a ledger line and, when a wallet is chosen, moves its balance.
+ * `amount` is in pesos. For a wallet in another currency it's converted at
+ * `rate` (today's when left out); `fxAmount` gives the exact amount instead.
+ */
+async function writeMoney({ refType, refId = null, date, category, description, amount, method, notes = "", inflow = false, time, rate, fxAmount }) {
+  const acc = findWallet(method);
+  const cur = currencyOf(acc);
+  const foreign = cur !== "PHP";
+  const usedRate = foreign ? rate || rateFor(cur) : 1;
+  if (foreign && !usedRate) throw new Error("Set the dollar rate in Wallets first.");
+  const moved = foreign ? round2(fxAmount || inWalletCurrency(acc, amount, usedRate)) : amount;
+  const fx = foreign ? { fx_amount: moved, fx_currency: cur, fx_rate: usedRate } : {};
   const { data } = await localDb.from("expense_ledger").insert([{
     user_id: currentUser.id,
     date,
@@ -315,18 +336,19 @@ async function writeMoney({ refType, refId = null, date, category, description, 
     payment_method: method || "",
     ref_type: refType,
     ref_id: refId,
+    ...fx,
   }]).select();
   const line = data[0];
-  const acc = findWallet(method);
   if (acc) {
     const fresh = (await localDb.from("accounts").select("*").eq("id", acc.id)).data[0];
-    await localDb.from("accounts").update({ balance: Number(fresh.balance) + (inflow ? amount : -amount) }).eq("id", acc.id);
+    await localDb.from("accounts").update({ balance: Number(fresh.balance) + (inflow ? moved : -moved) }).eq("id", acc.id);
     await localDb.from("cash_transactions").insert([{
       user_id: currentUser.id,
       type: inflow ? "Inflow" : "Outflow",
       account_id: acc.id,
       account_name: acc.name,
-      amount,
+      amount: moved,
+      ...(foreign ? { currency: cur, php_amount: amount } : {}),
       category,
       person: "Household",
       date,
@@ -336,6 +358,49 @@ async function writeMoney({ refType, refId = null, date, category, description, 
     }]);
   }
   return line;
+}
+
+/**
+ * Works out a transfer before it's saved. All of `amount` and `fee` are in the
+ * "from" wallet's currency. The fee is either taken out of the amount or added on top.
+ */
+function transferMath({ from, to, amount, fee = 0, onTop = false, received }) {
+  const fromCur = currencyOf(from);
+  const toCur = currencyOf(to);
+  const leaves = round2(onTop ? amount + fee : amount);
+  const converted = round2(onTop ? amount : amount - fee);
+  const cross = fromCur !== toCur;
+  let arrives = converted;
+  if (cross) arrives = received > 0 ? round2(received) : fromCur === "PHP" ? inWalletCurrency(to, converted) : toPHP(converted, fromCur);
+  // pesos per unit of the other currency, as this conversion really went
+  const rate = !cross ? rateFor(fromCur) : converted > 0 && arrives > 0 ? (fromCur === "PHP" ? converted / arrives : arrives / converted) : 0;
+  return { fromCur, toCur, cross, leaves, converted, arrives, fee: round2(fee), rate, feePHP: fromCur === "PHP" ? round2(fee) : round2(fee * rate) };
+}
+
+/** Moves money between two wallets, with an optional fee and currency change. */
+async function writeTransfer({ from, to, date, notes = "", ...how }) {
+  const t = transferMath({ from, to, ...how });
+  const foreign = t.fromCur !== "PHP";
+  const fresh = async (acc) => (await localDb.from("accounts").select("*").eq("id", acc.id)).data[0];
+  await localDb.from("accounts").update({ balance: round2(Number((await fresh(from)).balance) - t.leaves) }).eq("id", from.id);
+  await localDb.from("accounts").update({ balance: round2(Number((await fresh(to)).balance) + t.arrives) }).eq("id", to.id);
+  const extra = {};
+  if (t.fee > 0) Object.assign(extra, { fee: t.fee, received: t.arrives });
+  if (t.cross) Object.assign(extra, { received: t.arrives, received_currency: t.toCur, rate: t.rate });
+  if (foreign) Object.assign(extra, { currency: t.fromCur, php_amount: round2(t.leaves * t.rate) });
+  const { data } = await localDb.from("cash_transactions").insert([{
+    user_id: currentUser.id, type: "Transfer", account_id: from.id, account_name: from.name, amount: t.leaves,
+    category: "Transfer", person: "Household", date, notes, ref_type: "transfer", ref_id: to.id, ...extra,
+  }]).select();
+  if (t.fee > 0) {
+    await localDb.from("expense_ledger").insert([{
+      user_id: currentUser.id, date, time: nowTimeFor(date), category: FEE_CATEGORY,
+      description: `${t.cross ? "Conversion" : "Transfer"} fee: ${from.name} to ${to.name}`,
+      amount: t.feePHP, payment_method: from.name, ref_type: "transfer-fee", ref_id: data[0].id,
+      ...(foreign ? { fx_amount: t.fee, fx_currency: t.fromCur, fx_rate: t.rate } : {}),
+    }]);
+  }
+  return t;
 }
 
 // ---------- plans: describe a change so it can be undone ----------
@@ -388,7 +453,7 @@ async function applyPlan(plan) {
   for (const u of plan.updates) await localDb.from(u.table).update(u.after).eq("id", u.id);
   for (const [id, delta] of Object.entries(plan.wallets)) {
     const acc = (await localDb.from("accounts").select("*").eq("id", id)).data[0];
-    if (acc) await localDb.from("accounts").update({ balance: Number(acc.balance) + delta }).eq("id", id);
+    if (acc) await localDb.from("accounts").update({ balance: round2(Number(acc.balance) + delta) }).eq("id", id);
   }
 }
 
@@ -399,7 +464,7 @@ async function revertPlan(plan) {
   for (const u of plan.updates) await localDb.from(u.table).update(u.before).eq("id", u.id);
   for (const [id, delta] of Object.entries(plan.wallets)) {
     const acc = (await localDb.from("accounts").select("*").eq("id", id)).data[0];
-    if (acc) await localDb.from("accounts").update({ balance: Number(acc.balance) - delta }).eq("id", id);
+    if (acc) await localDb.from("accounts").update({ balance: round2(Number(acc.balance) - delta) }).eq("id", id);
   }
 }
 
@@ -421,6 +486,7 @@ const DELETE_WORDS = {
   credit: "credit",
   "credit-payment": "payment",
 };
+DELETE_WORDS["wallet-group"] = "wallet";
 const RECORD_TABLE = { transport: "transport_expenses", personal: "personal_expenses", piggery: "piggery_expenses" };
 
 async function buildDeletePlan(domain, id, opts = {}) {
@@ -483,12 +549,18 @@ async function buildDeletePlan(domain, id, opts = {}) {
     if (!a) return null;
     planDelete(plan, "accounts", [a]);
     title = a.name;
+  } else if (domain === "wallet-group") {
+    const rows = await rowsWhere("accounts", { wallet_group: id });
+    if (!rows.length) return null;
+    planDelete(plan, "accounts", rows);
+    title = id;
   } else if (domain === "transfer") {
     const t = (await rowsWhere("cash_transactions", { id }))[0];
     if (!t) return null;
+    planDelete(plan, "expense_ledger", await ledgerLinesFor("transfer-fee", t.id));
     planDelete(plan, "cash_transactions", [t]);
     planWallet(plan, t.account_id, Number(t.amount));
-    planWallet(plan, t.ref_id, -Number(t.amount));
+    planWallet(plan, t.ref_id, -Number(t.received ?? t.amount));
     title = "transfer";
   }
   plan.title = title;
@@ -503,9 +575,9 @@ function describePlan(domain, plan) {
   Object.entries(plan.wallets).forEach(([id, delta]) => {
     const acc = (appState.accounts || []).find((a) => String(a.id) === String(id));
     if (!acc || !delta) return;
-    lines.push(delta > 0 ? `${formatPHP(delta)} goes back to ${acc.name}.` : `${formatPHP(-delta)} comes out of ${acc.name}.`);
+    lines.push(delta > 0 ? `${formatMoney(delta, currencyOf(acc))} goes back to ${acc.name}.` : `${formatMoney(-delta, currencyOf(acc))} comes out of ${acc.name}.`);
   });
-  if (domain === "wallet") lines.push("Records paid from it stay in your ledger.");
+  if (domain === "wallet" || domain === "wallet-group") lines.push("Records paid from it stay in your ledger.");
   if (domain === "grocery") lines.push("Only the item is removed from your list. Past grocery runs stay in the ledger.");
   if (plan.updates.some((u) => u.table === "recurring_bills")) lines.push("The bill goes back to unpaid.");
   if (domain === "credit" && !n("expense_ledger")) lines.push("Its money in and out stays in your ledger and wallets.");
@@ -517,6 +589,11 @@ let lastUndo = null;
 
 /** Asks, deletes, then offers Undo for a few seconds. */
 async function confirmDelete(domain, id, opts = {}) {
+  // A fee belongs to its transfer, so the two are always undone together
+  if (domain === "ledger") {
+    const line = (await rowsWhere("expense_ledger", { id }))[0];
+    if (line && line.ref_type === "transfer-fee" && (await rowsWhere("cash_transactions", { id: line.ref_id })).length) return confirmDelete("transfer", line.ref_id);
+  }
   const plan = await buildDeletePlan(domain, id, opts);
   if (!plan) {
     showToast("That record is already gone.", "warning");
@@ -526,7 +603,7 @@ async function confirmDelete(domain, id, opts = {}) {
   const short = planShortfalls(plan);
   if (short.length) {
     const s = short[0];
-    showErrorPrompt(`Not enough in ${s.acc.name}`, `Deleting this takes ${formatPHP(s.need)} out of ${s.acc.name}, which only has ${formatPHP(s.acc.balance)}. Move money into ${s.acc.name} first.`);
+    showErrorPrompt(`Not enough in ${s.acc.name}`, `Deleting this takes ${formatMoney(s.need, currencyOf(s.acc))} out of ${s.acc.name}, which only has ${formatMoney(s.acc.balance, currencyOf(s.acc))}. Move money into ${s.acc.name} first.`);
     return;
   }
   const word = DELETE_WORDS[domain] || "record";

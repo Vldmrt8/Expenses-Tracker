@@ -5,216 +5,42 @@
 
 
 // --- GLOBAL SEARCH ENGINE ---
+// Each group: its heading, look, records, the text it's searched by, and how a hit reads
+function searchGroups() {
+  const wallets = walletEntries({ groups: false }).concat(walletEntries().filter((w) => w.icon === "globe"));
+  return [
+    { label: "Wallets", list: wallets, text: (w) => w.title, hit: (w) => ({ ...w }) },
+    { label: "Groceries", icon: "shopping-basket", tone: "tone-groc", list: appState.groceries, text: (g) => [g.name, g.category, g.description], hit: (g) => ({ title: g.name, sub: g.category, amount: formatPHP(g.estPrice || g.initialPrice || 0), onclick: `inspectGrocery('${jsArg(g.id)}')` }) },
+    { label: "Bills", icon: "calendar-clock", tone: "tone-bill", list: appState.bills, text: (b) => [b.name, b.frequency], hit: (b) => ({ title: b.name, sub: `${b.status === "Paid" ? "Paid" : "Due"} ${dayLabel(b.dueDate)}`, amount: formatPHP(b.budgeted), onclick: `inspectBill('${jsArg(b.id)}')` }) },
+    { label: "Credit", icon: "credit", tone: "tone-cred", list: appState.credits, text: (c) => [c.title, c.party, c.notes], hit: (c) => ({ title: creditName(c), sub: c.party, amount: creditState(c).done ? "Paid off" : `${formatPHP(creditState(c).remaining)} left`, onclick: `inspectCredit('${jsArg(c.id)}')` }) },
+    { label: "Transport", icon: "bus", tone: "tone-tran", list: appState.transportExpenses, text: (t) => [t.route, t.mode], hit: (t) => ({ title: t.route || t.mode, sub: `${t.mode}, ${dayLabel(t.date)}`, amount: formatPHP(t.amount), onclick: `openTransportRecord('${jsArg(t.id)}')` }) },
+    { label: "Personal", icon: "user-round", tone: "tone-pers", list: appState.personalExpenses, text: (p) => [p.item, p.notes, p.person], hit: (p) => ({ title: p.item, sub: `${p.person || "Household"}, ${dayLabel(p.date)}`, amount: formatPHP(p.totalAmount), onclick: `openPersonalRecord('${jsArg(p.id)}')` }) },
+    { label: "Pigs", icon: "piggy-bank", tone: "tone-pig", list: trackerOn("piggery") ? appState.pigs : [], text: (p) => [p.name, p.feedType], hit: (p) => ({ title: p.name, sub: p.feedType || "Pig profile", onclick: `inspectPigDetail('${jsArg(p.id)}')` }) },
+    { label: "Ledger", icon: "receipt-text", tone: "tone-fee", list: appState.expenses, text: (e) => [e.desc, e.category], hit: (e) => ({ title: cleanRefTag(e.desc) || "Record", sub: `${e.category}, ${dayLabel(e.date)}`, amount: formatPHP(e.amount), onclick: `inspectExpense('${jsArg(e.id)}')` }) },
+  ];
+}
+
 function handleGlobalSearch(q) {
   const query = (q || "").toLowerCase().trim();
   const box = document.getElementById("global-search-results");
   if (!box) return;
+  if (!query) return closeGlobalSearch();
 
-  if (!query) {
-    box.innerHTML = "";
-    box.classList.add("hidden");
-    return;
-  }
-
-  const gMatch = (appState.groceries || []).filter(g =>
-    (g.name && g.name.toLowerCase().includes(query)) ||
-    (g.category && g.category.toLowerCase().includes(query)) ||
-    (g.description && g.description.toLowerCase().includes(query))
-  ).slice(0, 3);
-
-  const bMatch = (appState.bills || []).filter(b =>
-    (b.name && b.name.toLowerCase().includes(query)) ||
-    (b.frequency && b.frequency.toLowerCase().includes(query))
-  ).slice(0, 3);
-
-  const eMatch = (appState.expenses || []).filter(e =>
-    (e.desc && e.desc.toLowerCase().includes(query)) ||
-    (e.category && e.category.toLowerCase().includes(query))
-  ).slice(0, 3);
-
-  const pMatch = !trackerOn("piggery") ? [] : (appState.pigs || []).filter(p =>
-    (p.name && p.name.toLowerCase().includes(query)) ||
-    (p.feedType && p.feedType.toLowerCase().includes(query))
-  ).slice(0, 3);
-
-  const tMatch = (appState.transportExpenses || []).filter(t =>
-    (t.route && t.route.toLowerCase().includes(query)) ||
-    (t.mode && t.mode.toLowerCase().includes(query))
-  ).slice(0, 3);
-
-  const peMatch = (appState.personalExpenses || []).filter(pe =>
-    (pe.item && pe.item.toLowerCase().includes(query)) ||
-    (pe.notes && pe.notes.toLowerCase().includes(query))
-  ).slice(0, 3);
-
-  const cMatch = (appState.credits || []).filter(c =>
-    `${c.title} ${c.party} ${c.notes}`.toLowerCase().includes(query)
-  ).slice(0, 3);
-
-  const totalResults = gMatch.length + bMatch.length + cMatch.length + eMatch.length + pMatch.length + tMatch.length + peMatch.length;
-
-  if (totalResults === 0) {
-    box.innerHTML = `
-      <div class="p-4 text-center text-xs text-slate-500 font-medium">
-        <i data-lucide="search-x" class="w-5 h-5 mx-auto mb-1 text-slate-300"></i>
-        No matching records found for "<strong class="text-slate-600">${q}</strong>".
-      </div>
-    `;
-    box.classList.remove("hidden");
-    if (typeof lucide !== "undefined") lucide.createIcons();
-    return;
-  }
-
-  let html = `<div class="space-y-1">`;
-
-  if (gMatch.length > 0) {
-    html += `
-      <div class="px-2.5 py-1 text-[10px] font-black uppercase text-slate-500 tracking-wider flex items-center gap-1.5">
-        <i data-lucide="shopping-cart" class="w-3 h-3 text-emerald-600"></i> Groceries
-      </div>
-    `;
-    gMatch.forEach(g => {
-      html += `
-        <div class="p-2.5 rounded-xl hover:bg-slate-50 cursor-pointer flex items-center justify-between transition group"
-             onclick="inspectGrocery('${g.id}'); closeGlobalSearch();">
-          <div>
-            <div class="text-xs font-bold text-slate-900 group-hover:text-forest-900">${g.name}</div>
-            <div class="text-[10px] text-slate-500">${g.category} • Last: ${formatPHP(g.initialPrice || g.estPrice || 0)}</div>
-          </div>
-          <span class="text-[10px] font-bold text-slate-500 group-hover:text-forest-900">Inspect →</span>
-        </div>
-      `;
-    });
-  }
-
-  if (bMatch.length > 0) {
-    html += `
-      <div class="px-2.5 py-1 text-[10px] font-black uppercase text-slate-500 tracking-wider flex items-center gap-1.5 mt-1 border-t border-slate-100 pt-1.5">
-        <i data-lucide="calendar" class="w-3 h-3 text-amber-600"></i> Recurring Bills
-      </div>
-    `;
-    bMatch.forEach(b => {
-      html += `
-        <div class="p-2.5 rounded-xl hover:bg-slate-50 cursor-pointer flex items-center justify-between transition group"
-             onclick="inspectBill('${b.id}'); closeGlobalSearch();">
-          <div>
-            <div class="text-xs font-bold text-slate-900 group-hover:text-forest-900">${b.name}</div>
-            <div class="text-[10px] text-slate-500">${b.frequency} • Due: ${formatLocalDate(b.dueDate)}</div>
-          </div>
-          <div class="text-right">
-            <span class="text-xs font-bold text-slate-900">${formatPHP(b.budgeted)}</span>
-            <span class="block text-[9px] font-bold ${b.status === 'Paid' ? 'text-emerald-600' : 'text-amber-600'}">${b.status}</span>
-          </div>
-        </div>
-      `;
-    });
-  }
-
-  if (cMatch.length > 0) {
-    html += `
-      <div class="px-2.5 py-1 text-[10px] font-black uppercase text-slate-500 tracking-wider flex items-center gap-1.5 mt-1 border-t border-slate-100 pt-1.5">
-        <i data-lucide="landmark" class="w-3 h-3 text-indigo-600"></i> Credit
-      </div>
-    `;
-    cMatch.forEach(c => {
-      const st = creditState(c);
-      html += `
-        <div class="p-2.5 rounded-xl hover:bg-slate-50 cursor-pointer flex items-center justify-between transition group"
-             onclick="inspectCredit('${jsArg(c.id)}'); closeGlobalSearch();">
-          <div>
-            <div class="text-xs font-bold text-slate-900 group-hover:text-forest-900">${esc(creditName(c))}</div>
-            <div class="text-[10px] text-slate-500">${esc(c.party)} • ${st.done ? "Paid off" : `${formatPHP(st.remaining)} left`}</div>
-          </div>
-          <span class="text-[10px] font-bold text-slate-500 group-hover:text-forest-900">${st.inst ? `${st.paidUnits}/${c.count}` : `${Math.round(st.pct * 100)}%`}</span>
-        </div>
-      `;
-    });
-  }
-
-  if (eMatch.length > 0) {
-    html += `
-      <div class="px-2.5 py-1 text-[10px] font-black uppercase text-slate-500 tracking-wider flex items-center gap-1.5 mt-1 border-t border-slate-100 pt-1.5">
-        <i data-lucide="receipt" class="w-3 h-3 text-indigo-600"></i> Expense Ledger
-      </div>
-    `;
-    eMatch.forEach(e => {
-      html += `
-        <div class="p-2.5 rounded-xl hover:bg-slate-50 cursor-pointer flex items-center justify-between transition group"
-             onclick="inspectExpense('${e.id}'); closeGlobalSearch();">
-          <div>
-            <div class="text-xs font-bold text-slate-900 group-hover:text-forest-900">${cleanRefTag(e.desc) || 'Expense'}</div>
-            <div class="text-[10px] text-slate-500">${e.category} • ${formatLocalDate(e.date)}</div>
-          </div>
-          <span class="text-xs font-bold text-slate-900">${formatPHP(e.amount)}</span>
-        </div>
-      `;
-    });
-  }
-
-  if (pMatch.length > 0) {
-    html += `
-      <div class="px-2.5 py-1 text-[10px] font-black uppercase text-slate-500 tracking-wider flex items-center gap-1.5 mt-1 border-t border-slate-100 pt-1.5">
-        <i data-lucide="activity" class="w-3 h-3 text-rose-600"></i> Piggery Profiles
-      </div>
-    `;
-    pMatch.forEach(p => {
-      html += `
-        <div class="p-2.5 rounded-xl hover:bg-slate-50 cursor-pointer flex items-center justify-between transition group"
-             onclick="inspectPigDetail('${p.id}'); closeGlobalSearch();">
-          <div>
-            <div class="text-xs font-bold text-slate-900 group-hover:text-forest-900">${p.name}</div>
-            <div class="text-[10px] text-slate-500">Formula: ${p.feedType || 'Standard'}</div>
-          </div>
-          <span class="text-[10px] font-bold text-slate-500 group-hover:text-forest-900">Inspect →</span>
-        </div>
-      `;
-    });
-  }
-
-  if (tMatch.length > 0) {
-    html += `
-      <div class="px-2.5 py-1 text-[10px] font-black uppercase text-slate-500 tracking-wider flex items-center gap-1.5 mt-1 border-t border-slate-100 pt-1.5">
-        <i data-lucide="car" class="w-3 h-3 text-sky-600"></i> Transport
-      </div>
-    `;
-    tMatch.forEach(t => {
-      html += `
-        <div class="p-2.5 rounded-xl hover:bg-slate-50 cursor-pointer flex items-center justify-between transition group"
-             onclick="openTransportRecord('${t.id}'); closeGlobalSearch();">
-          <div>
-            <div class="text-xs font-bold text-slate-900 group-hover:text-forest-900">${t.route || t.mode}</div>
-            <div class="text-[10px] text-slate-500">${t.mode} • ${formatLocalDate(t.date)}</div>
-          </div>
-          <span class="text-xs font-bold text-slate-900">${formatPHP(t.amount)}</span>
-        </div>
-      `;
-    });
-  }
-
-  if (peMatch.length > 0) {
-    html += `
-      <div class="px-2.5 py-1 text-[10px] font-black uppercase text-slate-500 tracking-wider flex items-center gap-1.5 mt-1 border-t border-slate-100 pt-1.5">
-        <i data-lucide="user" class="w-3 h-3 text-violet-600"></i> Personal Outflows
-      </div>
-    `;
-    peMatch.forEach(pe => {
-      html += `
-        <div class="p-2.5 rounded-xl hover:bg-slate-50 cursor-pointer flex items-center justify-between transition group"
-             onclick="openPersonalRecord('${pe.id}'); closeGlobalSearch();">
-          <div>
-            <div class="text-xs font-bold text-slate-900 group-hover:text-forest-900">${pe.item}</div>
-            <div class="text-[10px] text-slate-500">${pe.person || 'Household'} • ${formatLocalDate(pe.date)}</div>
-          </div>
-          <span class="text-xs font-bold text-slate-900">${formatPHP(pe.totalAmount)}</span>
-        </div>
-      `;
-    });
-  }
-
-  html += `</div>`;
-  box.innerHTML = html;
+  const html = searchGroups()
+    .map((g) => {
+      const hits = (g.list || []).filter((r) => [g.text(r)].flat().join(" ").toLowerCase().includes(query)).slice(0, 3);
+      if (!hits.length) return "";
+      return `<p class="search-group">${g.label}</p>${hits
+        .map((r) => {
+          const h = { icon: g.icon, tone: g.tone, ...g.hit(r) };
+          return `<button type="button" class="search-hit" onclick="${h.onclick}; closeGlobalSearch()"><span class="row-icon ${h.tone}">${icon(h.icon)}</span><span class="row-main"><span class="row-title block">${esc(h.title)}</span><span class="row-sub block">${esc(h.sub || "")}</span></span><span class="row-amount">${h.amount || ""}</span></button>`;
+        })
+        .join("")}`;
+    })
+    .join("");
+  box.innerHTML = html || `<div class="search-none">${icon("search-x", "w-6 h-6")}<span>Nothing matches “${esc(q.trim())}”.</span></div>`;
   box.classList.remove("hidden");
-  if (typeof lucide !== "undefined") lucide.createIcons();
+  lucide.createIcons();
 }
 
 function closeGlobalSearch() {
@@ -240,6 +66,7 @@ window.addEventListener("keydown", (e) => {
     e.preventDefault();
     const searchInput = document.getElementById("global-search-input");
     if (searchInput) {
+      if (window.matchMedia("(max-width: 767px)").matches) openMobileSearch();
       searchInput.focus();
       searchInput.select();
     }

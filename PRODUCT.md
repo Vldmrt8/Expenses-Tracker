@@ -16,19 +16,20 @@ HomeOps is a household expenses tracker for groceries, bills, transport, persona
 
 ## Positioning
 
-Fully on-device: no login, no online database, nothing leaves the phone. It is built around the owner's real household (pesos, several bank accounts, e-wallets and cash, a piggery alongside the home) rather than generic budget categories.
+Private by design: no login and no online database; records stay on the owner's phone and PC. It is built around the owner's real household (pesos, several bank accounts, e-wallets and cash, a piggery alongside the home) rather than generic budget categories.
 
 ## Operating Context
 
 - Used mostly on a phone, added to the home screen and launched full-screen; also usable on a computer browser.
 - Capture happens on the go, often one-handed, right after buying something.
-- Data lives per browser address in IndexedDB; moving data between devices is done with a JSON backup (Backup & data → Download / Restore), shared through the phone's share sheet.
-- Currency is Philippine peso (₱).
+- The desktop app keeps the shared records on the PC; the iPhone app keeps its own copy, works offline and syncs with the PC on home Wi-Fi. A plain browser keeps records in IndexedDB. JSON backups move data anywhere else.
+- The ledger is in Philippine pesos (₱). A wallet can hold US dollars (a foreign salary in Wise), converted at the rate the owner types.
 
 ## Capabilities and Constraints
 
-- Trackers: Groceries, Bills, Transport, Personal, Piggery. Each record has an optional **Paid from** wallet.
-- Wallets: optional; a linked record lowers the balance, overspending is blocked with an error, deleting refunds, transfers between wallets with balance-checked undo.
+- Trackers: Groceries, Bills, Credit, Transport, Personal, Piggery (optional). Each record has an optional **Paid from** wallet.
+- Wallets: optional; a linked record lowers the balance, overspending is blocked with an error, deleting refunds, transfers between wallets with balance-checked undo and an optional fee (counted as spending, taken out of the amount by default).
+- Wise: one wallet per currency, shown as one card with the total in pesos. Only USD and PHP. Each record keeps the rate it was saved with; changing the rate changes totals, not history.
 - Ledger: exactly one ledger line per money record, linked by record ID; delete from a tracker or the Ledger with a confirm dialog and an Undo toast; deleting a bill asks whether to keep its past payments.
 - Monthly budget ceiling with "safe to spend a day"; Money in; global search; period switcher per screen.
 - Backup & data: download/restore a `.json` backup; one-time import from the old Supabase version via `tools/cloud-export.html`.
@@ -38,7 +39,8 @@ Fully on-device: no login, no online database, nothing leaves the phone. It is b
 ## Brand Commitments
 
 - The product name **HomeOps** stays.
-- Standing preference (chosen 2026-12-03 over bolder directions): keep the current look, a conventional, familiar budgeting-app style (forest/mint green, white cards, rounded category icons, bottom nav with a central add button), refined rather than replaced.
+- Look: **Silver and Green**, chosen by the owner on 2026-12-26 and replacing the earlier forest/mint style. Silver canvas, near-black Home header and sidebar, one strong green, large plain numbers, evilcharts charts.
+- Icons are HomeOps' own set (`assets/js/icons.js`), drawn from the logo's roof and ledger bars. Don't mix in another icon library.
 - Wallets are not GCash-specific: the owner uses several banks and e-wallets plus cash, so copy and examples must not single out one provider.
 
 ## Evidence on Hand
@@ -49,5 +51,5 @@ Fully on-device: no login, no online database, nothing leaves the phone. It is b
 
 1. Capture first: the path from opening the app to a saved record is the shortest path in the product.
 2. Money must be correct: wallet balances, ledger links and undo are never compromised for looks.
-3. Private by design: nothing implies accounts, sync or cloud.
+3. Private by design: nothing implies accounts or cloud; sync stays on the home network.
 4. Built for one real household, not a generic finance app.

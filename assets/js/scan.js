@@ -117,7 +117,7 @@ function runReceiptScan(image) {
     title: "Reading your receipt",
     subtitle: "This usually takes a few seconds",
     iconName: "scan-line",
-    tone: "bg-mint-100 text-mint-700",
+    tone: "tone-groc",
     band: "band-mint",
     body: `
       <div class="scan-stage is-reading"><img src="${image.url}" alt="Your receipt photo" /><span class="scan-beam" aria-hidden="true"></span></div>
@@ -160,7 +160,7 @@ function showScanError(image, err) {
     title: "Couldn't read the receipt",
     subtitle: "",
     iconName: "scan-line",
-    tone: "bg-sun-100 text-sun-700",
+    tone: "tone-warn",
     band: "band-mint",
     body: `
       <div class="scan-stage"><img src="${image.url}" alt="Your receipt photo" /></div>
@@ -384,7 +384,7 @@ function openScanSettings({ thenScan = false, retry = false } = {}) {
     title: "Receipt scanning",
     subtitle: "Read receipt photos with Google Gemini",
     iconName: "scan-line",
-    tone: "bg-mint-100 text-mint-700",
+    tone: "tone-groc",
     band: "band-mint",
     body: `
       <p class="text-[13.5px] text-slate-600 leading-relaxed">Take a photo of a receipt and HomeOps fills in a grocery run for you to check. Only the photo is sent to Google to be read. Your records stay on this device.</p>

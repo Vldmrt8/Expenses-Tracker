@@ -12,7 +12,7 @@ using System.IO;
 
 static class MakeIcons
 {
-    static readonly Color Rose = Color.FromArgb(0xE1, 0x1D, 0x48); // the app's rose-600 (Delete, Discard)
+    static readonly Color Rose = Color.FromArgb(0xB0, 0x2A, 0x30); // the app's red (Delete, Discard)
 
     static Bitmap Draw(Image source, int size, bool stop)
     {

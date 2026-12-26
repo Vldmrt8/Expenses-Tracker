@@ -89,16 +89,17 @@ function countUp(el, to, fmt = formatPHP) {
 
 // Category look-ups shared by ledger, home and detail sheets
 const CATEGORY_STYLE = {
-  Groceries: { icon: "shopping-basket", tone: "bg-mint-100 text-mint-700", color: "#1DBF72", label: "Groceries" },
-  "Utilities & Bills": { icon: "calendar-clock", tone: "bg-sky-100 text-sky-700", color: "#0EA5E9", label: "Bills" },
-  Transportation: { icon: "bus", tone: "bg-orange-100 text-orange-700", color: "#F97316", label: "Transport" },
-  "Personal Use": { icon: "user-round", tone: "bg-pink-100 text-pink-700", color: "#EC4899", label: "Personal" },
-  "Piggery & Feeds": { icon: "piggy-bank", tone: "bg-sun-100 text-sun-700", color: "#F2AE14", label: "Piggery" },
-  "Cash Inflow": { icon: "arrow-down-left", tone: "bg-forest-100 text-forest-700", color: "#165F41", label: "Money in" },
-  "Credit & Loans": { icon: "landmark", tone: "bg-indigo-100 text-indigo-700", color: "#6366F1", label: "Credit" },
+  Groceries: { icon: "shopping-basket", tone: "tone-groc", color: "groc", label: "Groceries" },
+  "Utilities & Bills": { icon: "calendar-clock", tone: "tone-bill", color: "bill", label: "Bills" },
+  Transportation: { icon: "bus", tone: "tone-tran", color: "tran", label: "Transport" },
+  "Personal Use": { icon: "user-round", tone: "tone-pers", color: "pers", label: "Personal" },
+  "Piggery & Feeds": { icon: "piggy-bank", tone: "tone-pig", color: "pig", label: "Piggery" },
+  "Cash Inflow": { icon: "arrow-down-left", tone: "tone-pri", color: "pri", label: "Money in" },
+  "Credit & Loans": { icon: "credit", tone: "tone-cred", color: "cred", label: "Credit" },
+  "Transfer fees": { icon: "percent", tone: "tone-fee", color: "fee", label: "Transfer fees" },
 };
 function catStyle(cat) {
-  return CATEGORY_STYLE[cat] || { icon: "receipt-text", tone: "bg-slate-100 text-slate-600", color: "#94A3B8", label: cat || "Other" };
+  return CATEGORY_STYLE[cat] || { icon: "receipt-text", tone: "tone-fee", color: "fee", label: cat || "Other" };
 }
 
 // ---------- per-screen view state ----------
@@ -106,7 +107,7 @@ const VIEW = {
   dashboard: { month: getCurrentMonthString() },
   expenses: { month: getCurrentMonthString(), today: false, search: "", filters: { category: "all", wallet: "all", flow: "all" }, sort: "recent", limit: 30 },
   cashflow: { month: getCurrentMonthString(), today: false, search: "", filters: { type: "all", wallet: "all" }, sort: "recent", limit: 30 },
-  grocery: { month: getCurrentMonthString(), today: false, search: "", filters: { category: "all", stock: "all" }, sort: "recent", view: "list", limit: 30, allTime: true },
+  grocery: { month: getCurrentMonthString(), today: false, search: "", filters: { category: "all", stock: "all" }, sort: "runout", view: "list", limit: 30, allTime: true },
   // Board columns need width; on a phone the bills open as a list
   bills: { search: "", filters: { frequency: "all" }, sort: "due", view: window.matchMedia("(min-width: 768px)").matches ? "board" : "list", limit: 50 },
   transport: { month: getCurrentMonthString(), today: false, search: "", filters: { mode: "all", wallet: "all" }, sort: "recent", limit: 30 },
@@ -227,12 +228,12 @@ function activeFilterCount(tab) {
 
 // ---------- period stepper ----------
 function renderPeriod(tab) {
-  const host = document.querySelector(`[data-period="${tab}"]`);
-  if (!host) return;
+  const hosts = document.querySelectorAll(`[data-period="${tab}"]`);
+  if (!hosts.length) return;
   const st = VIEW[tab];
   const isToday = !!st.today;
   const label = isToday ? "Today" : tab === "grocery" && st.allTime ? "All time" : monthLabel(st.month);
-  host.innerHTML = `
+  const html = `
     <div class="period ${isToday ? "is-today" : ""}">
       <button type="button" onclick="shiftMonth('${tab}',-1)" aria-label="Previous month">${icon("chevron-left", "w-4 h-4")}</button>
       <label class="period-label">
@@ -241,6 +242,7 @@ function renderPeriod(tab) {
       </label>
       <button type="button" onclick="shiftMonth('${tab}',1)" aria-label="Next month">${icon("chevron-right", "w-4 h-4")}</button>
     </div>`;
+  hosts.forEach((host) => (host.innerHTML = html));
 }
 
 function shiftMonth(tab, delta) {
@@ -312,10 +314,16 @@ function renderChips(tab) {
   const st = VIEW[tab];
   const defs = filterDefs(tab);
   const chips = [];
+  if (tab === "expenses") {
+    // Categories are one tap away on the ledger
+    const cat = st.filters.category;
+    const names = defs.groups.find((g) => g.key === "category").options;
+    chips.push(...names.map(([v, l]) => `<button type="button" class="chip is-choice ${v === cat ? "is-on" : ""}" aria-pressed="${v === cat}" onclick="setFilter('expenses','category','${jsArg(v)}')">${v === "all" ? "" : icon(catStyle(v).icon)}${esc(l)}</button>`));
+  }
   if (st.today) chips.push(`<button class="chip" onclick="setTodayFilter('${tab}', false)">Today ${icon("x")}</button>`);
   (defs.groups || []).forEach((g) => {
     const val = st.filters[g.key];
-    if (val && val !== "all") {
+    if (val && val !== "all" && !(tab === "expenses" && g.key === "category")) {
       const opt = g.options.find((o) => o[0] === val);
       chips.push(`<button class="chip" onclick="setFilter('${tab}','${g.key}','all')">${esc(opt ? opt[1] : val)} ${icon("x")}</button>`);
     }
@@ -440,9 +448,13 @@ function sortList(list, sort, { date, amount, name, due }) {
   return [...list].sort(by[sort] || by.recent);
 }
 
+// r.action adds a small button at the end of the row: { label, onclick }
 function rowHTML(r, i = 0) {
+  const open = r.action
+    ? `<div role="button" tabindex="0" onkeydown="if(event.target===this&&(event.key==='Enter'||event.key===' ')){event.preventDefault();this.click()}"`
+    : `<button type="button"`;
   return `
-    <button type="button" class="row anim-in" style="--i:${Math.min(i, 12)}" onclick="${r.onclick}">
+    ${open} class="row anim-in" style="--i:${Math.min(i, 12)}" onclick="${r.onclick}">
       <span class="row-icon ${r.tone}">${icon(r.icon)}</span>
       <span class="row-main">
         <span class="row-title block">${esc(r.title)}</span>
@@ -451,17 +463,17 @@ function rowHTML(r, i = 0) {
       ${(r.cols || []).map((c) => `<span class="row-col">${c}</span>`).join("")}
       <span class="row-end">
         <span class="row-amount block ${r.amountClass || ""}">${r.amount}</span>
-        ${r.meta ? `<span class="row-meta block">${r.meta}</span>` : ""}
+        ${r.tag ? `<span class="tag ${r.tagClass}">${esc(r.tag)}</span>` : r.meta ? `<span class="row-meta block">${r.meta}</span>` : ""}
       </span>
-      ${icon("chevron-right", "row-chevron")}
-    </button>`;
+      ${r.action ? `<button type="button" class="btn-mini" onclick="event.stopPropagation(); ${r.action.onclick}">${r.action.label}</button>` : ""}
+    ${r.action ? "</div>" : "</button>"}`;
 }
 
 function headHTML(cols) {
   return `<div class="row-head"><span class="w-10 shrink-0"></span><span class="flex-1">${cols[0]}</span>${cols
     .slice(1, -1)
     .map((c) => `<span class="w-36 shrink-0">${c}</span>`)
-    .join("")}<span class="text-right">${cols[cols.length - 1]}</span><span class="w-4"></span></div>`;
+    .join("")}<span class="text-right">${cols[cols.length - 1]}</span></div>`;
 }
 
 // Groups rows by day with a daily total
@@ -503,18 +515,22 @@ function showMore(tab) {
   renderView(tab);
 }
 
-function emptyHTML({ iconName, title, text, action, actionLabel }) {
+// prev: a screen with months; offers the month before when the current one is empty
+function emptyHTML({ iconName, title, text, action, actionLabel, prev = "" }) {
+  const st = prev && VIEW[prev];
+  const back = st && !st.today && !st.allTime && !st.search && !activeFilterCount(prev) ? monthLabel(shiftYm(st.month, -1), true).split(" ")[0] : "";
   return `
     <div class="empty anim-in">
-      <span class="empty-icon">${icon(iconName, "w-6 h-6")}</span>
+      <span class="empty-icon">${icon(iconName, "w-10 h-10")}</span>
       <p class="empty-title">${title}</p>
       <p class="empty-text">${text}</p>
-      ${action ? `<button type="button" class="btn-primary mt-4" onclick="${action}">${icon("plus", "w-4 h-4 text-mint-300")}<span>${actionLabel}</span></button>` : ""}
+      ${action ? `<button type="button" class="btn-primary mt-4" onclick="${action}">${icon("plus", "w-4 h-4")}<span>${actionLabel}</span></button>` : ""}
+      ${back ? `<button type="button" class="link mt-4" onclick="shiftMonth('${prev}',-1)">See ${back}</button>` : ""}
     </div>`;
 }
 
 function statHTML(label, value, note = "", lead = false, i = 0) {
-  return `<div class="stat anim-in ${lead ? "is-lead" : ""}" style="--i:${i}"><span class="stat-label">${label}</span><span class="stat-value">${value}</span>${note ? `<span class="stat-note">${note}</span>` : ""}</div>`;
+  return `<div class="stat anim-in ${lead ? "is-lead" : ""}" style="--i:${i}"><span class="stat-label">${label}</span><span class="stat-value">${String(value).replace(/^([^<]*₱[\d,]+)\.(\d\d)$/, (_, whole, c) => (c === "00" ? whole : `${whole}<span class="cents">.${c}</span>`))}</span>${note ? `<span class="stat-note">${note}</span>` : ""}</div>`;
 }
 
 function scopeText(tab) {
@@ -539,10 +555,15 @@ function renderView(tab, { animate = false } = {}) {
   };
   const fn = fns[tab];
   if (!fn) return;
+  document.body.dataset.tab = tab; // the laptop's month stepper and the phone's dark Home bar follow this
+  const title = document.getElementById("appbar-title");
+  if (title) title.textContent = document.querySelector(`.nav-btn[data-tab="${tab}"] span`)?.textContent || "";
+  syncThemeColor();
+  updateBadges();
   if (VIEW[tab] && "month" in VIEW[tab]) renderPeriod(tab);
   if (document.querySelector(`[data-toolbar="${tab}"]`)) ensureToolbar(tab);
   try {
-    fn();
+    fn(animate);
   } catch (err) {
     console.error(`Rendering ${tab} failed`, err);
   }
@@ -553,9 +574,21 @@ function renderView(tab, { animate = false } = {}) {
   if (typeof lucide !== "undefined") lucide.createIcons();
 }
 
+// The phone's status bar takes the colour under it: dark on Home, silver elsewhere
+function syncThemeColor() {
+  const dark = document.body.dataset.tab === "dashboard" && window.matchMedia("(max-width: 767px)").matches;
+  document.querySelector('meta[name="theme-color"]').content = dark ? "#111816" : "#d9dddb";
+}
+window.addEventListener("resize", () => {
+  syncThemeColor();
+  // A chart that had no room before may have it now
+  if (currentTab === "dashboard" && [...document.querySelectorAll("#tab-dashboard .chart")].some((el) => el.offsetWidth && !el.childElementCount)) {
+    clearTimeout(refreshCurrentView.timer);
+    refreshCurrentView.timer = setTimeout(refreshCurrentView, 150);
+  }
+});
+
 function refreshCurrentView() {
-  const pool = document.getElementById("top-bar-pool");
-  if (pool) pool.textContent = formatPHP(appState.monthlyPool);
   renderView(typeof currentTab !== "undefined" ? currentTab : "dashboard");
 }
 
@@ -591,224 +624,266 @@ function monthSpending(ym) {
   return getUnifiedExpensesList().filter((e) => !e.isInflow && (e.date || "").startsWith(ym));
 }
 
-function renderHome() {
+/** A big amount with its cents set small, or left out when there are none. */
+function bigMoney(v, currency = "PHP") {
+  const [whole, cents] = formatMoney(v, currency).split(".");
+  return cents && cents !== "00" ? `${whole}<span class="cents">.${cents}</span>` : whole;
+}
+/** Whole pesos, for headlines and tight spots */
+const roundMoney = (v) => formatMoney(Math.round(v)).split(".")[0];
+
+/** Unpaid bills, credit payments and collections that are late or due within 7 days. */
+function dueSoon() {
+  const bills = (appState.bills || []).filter((b) => b.status !== "Paid" && daysBetweenToday(b.dueDate) <= 7);
+  const credits = (appState.credits || []).map((c) => ({ c, s: creditState(c) })).filter(({ s }) => !s.done && s.daysToDue !== null && s.daysToDue <= 7);
+  return { bills, credits };
+}
+
+// Red counts beside Bills and Credit, in the sidebar and the More sheet
+function updateBadges() {
+  const due = dueSoon();
+  document.querySelectorAll("[data-badge]").forEach((el) => {
+    const n = el.dataset.badge === "bills" ? due.bills.length : due.credits.length;
+    el.textContent = n || "";
+    el.classList.toggle("hidden", !n);
+    el.setAttribute("aria-label", `${n} due this week`);
+  });
+}
+
+const BILL_ICONS = [
+  [/electric|power|meralco|kuryente|energy|coop/, "zap"],
+  [/water|tubig|maynilad/, "droplets"],
+  [/internet|wifi|wi-fi|fiber|fibr|pldt|converge|broadband/, "wifi"],
+  [/netflix|cable|tv|cignal|disney|stream|youtube/, "tv"],
+  [/gas|lpg/, "flame"],
+  [/insur|philhealth|sss|pag-?ibig|hmo/, "shield"],
+  [/rent|house|home|condo|dorm/, "house"],
+  [/phone|mobile|load|postpaid|globe|smart|dito/, "smartphone"],
+  [/school|tuition/, "graduation-cap"],
+];
+function billIcon(name) {
+  const hit = BILL_ICONS.find(([re]) => re.test(String(name || "").toLowerCase()));
+  return hit ? hit[1] : "calendar-clock";
+}
+
+function shortDue(n) {
+  if (n < 0) return `${-n} day${n === -1 ? "" : "s"} late`;
+  if (n === 0) return "Today";
+  if (n === 1) return "Tomorrow";
+  return `${n} days`;
+}
+
+const dueDay = (d) => dayLabel(d).replace(/^(Today|Yesterday|Tomorrow)$/, (w) => w.toLowerCase());
+
+function renderHome(animate = false) {
   const ym = VIEW.dashboard.month;
   const isCurrent = ym === getCurrentMonthString();
-  const hour = new Date().getHours();
-  const greet = hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
-  const g = document.getElementById("home-greeting");
-  if (g) g.textContent = `${greet} · ${new Date().toLocaleDateString("en-US", { weekday: "long", month: "short", day: "numeric" })}`;
-
+  const now = new Date();
   const spendRows = monthSpending(ym);
   const spent = sumBy(spendRows, (e) => e.amount);
-  const moneyIn = sumBy(getUnifiedExpensesList().filter((e) => e.isInflow && (e.date || "").startsWith(ym)), (e) => e.amount);
+  const inRows = getUnifiedExpensesList().filter((e) => e.isInflow && (e.date || "").startsWith(ym));
+  const moneyIn = sumBy(inRows, (e) => e.amount);
   const budget = Number(appState.monthlyPool || 0);
   const left = budget - spent;
-  const pct = budget > 0 ? Math.min(100, (spent / budget) * 100) : 0;
   const [y, m] = ym.split("-").map(Number);
   const daysInMonth = new Date(y, m, 0).getDate();
-  const daysLeft = isCurrent ? daysInMonth - new Date().getDate() + 1 : 0;
+  const today = isCurrent ? now.getDate() : ym < getCurrentMonthString() ? daysInMonth : 0;
+  const daysLeft = isCurrent ? daysInMonth - now.getDate() + 1 : 0;
   const perDay = daysLeft > 0 && left > 0 ? left / daysLeft : 0;
   const over = budget > 0 && left < 0;
+  const monthName = monthLabel(ym, true).split(" ")[0];
+
+  // Headline: the money first, then what needs doing
+  const due = dueSoon();
+  const owed = due.credits.filter(({ s }) => s.owe);
+  const late = due.bills.filter((b) => daysBetweenToday(b.dueDate) < 0).length + owed.filter(({ s }) => s.daysToDue < 0).length;
+  const dueCount = due.bills.length + owed.length;
+  const noun = owed.length ? "payment" : "bill";
+  const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
+  const second = !isCurrent
+    ? `${monthName} ${y}.`
+    : late
+    ? `${plural(late, noun)} overdue.`
+    : dueCount
+    ? `${plural(dueCount, noun)} due this week.`
+    : "Nothing due this week.";
+  const first = budget <= 0 ? `${roundMoney(spent)} spent.` : over ? `${roundMoney(-left)} over.` : `${roundMoney(left)} left.`;
+  const nextBill = [...due.bills].sort((a, b) => String(a.dueDate).localeCompare(String(b.dueDate)))[0];
+
+  // Running total against an even pace
+  const byDay = {};
+  spendRows.forEach((e) => {
+    const d = Number((e.date || "").slice(8, 10));
+    byDay[d] = (byDay[d] || 0) + e.amount;
+  });
+  const short = monthLabel(ym).split(" ")[0];
+  let run = 0;
+  const pace = Array.from({ length: daysInMonth }, (_, i) => {
+    const d = i + 1;
+    run += byDay[d] || 0;
+    return { day: `${short} ${d}`, you: d <= today ? round2(run) : null, pace: Math.round((budget / daysInMonth) * d) };
+  });
+  const paceNow = budget > 0 && today ? (budget / daysInMonth) * today : 0;
+  const paceTitle = budget <= 0 ? "Spending this month" : spent <= paceNow ? "Under your budget pace" : "Ahead of your budget pace";
+  const legend = `<div class="leg"><span><i class="leg-you"></i>Your spending</span>${budget > 0 ? `<span><i class="leg-pace"></i>Budget pace</span>` : ""}</div>`;
+  const pct = budget > 0 ? Math.min(100, (spent / budget) * 100) : 0;
 
   const hero = document.getElementById("home-hero");
-  if (hero) {
-    hero.innerHTML = `
-      <div class="hero anim-in">
-        <svg class="hero-pattern" viewBox="0 0 400 200" preserveAspectRatio="none" aria-hidden="true">
-          ${[0, 1, 2, 3, 4, 5, 6]
-            .map((k) => `<path d="M-10 ${60 + k * 22} C 80 ${30 + k * 22}, 160 ${95 + k * 22}, 250 ${58 + k * 22} S 380 ${40 + k * 22}, 420 ${70 + k * 22}" fill="none" stroke="currentColor" stroke-width="1.5"/>`)
-            .join("")}
-        </svg>
-        <div class="relative">
-          <div class="flex items-start justify-between gap-3">
-            <div>
-              <p class="text-[13px] font-semibold text-forest-200">Spent in ${monthLabel(ym, true).split(" ")[0]}</p>
-              <p id="home-spent" class="font-display text-[38px] md:text-[44px] leading-none font-bold mt-2 tabular">${formatPHP(0)}</p>
-            </div>
-            <button type="button" onclick="openBudgetCeilingModal()" class="pressable shrink-0 h-9 px-3 rounded-full bg-white/10 text-[12px] font-bold text-mint-200 flex items-center gap-1.5">${icon("gauge", "w-4 h-4")}Budget</button>
-          </div>
-          ${
-            budget > 0
-              ? `<div class="meter mt-5"><span style="width:${pct}%; ${over ? "background:#FDA4AF" : ""}"></span></div>
-                 <div class="flex items-center justify-between mt-2.5 text-[12.5px]">
-                   <span class="${over ? "text-rose-200" : "text-mint-200"} font-semibold">${over ? `${formatPHP(-left)} over budget` : `${formatPHP(left)} left`}</span>
-                   <span class="text-forest-200">of ${formatPHP(budget)}</span>
-                 </div>`
-              : `<button type="button" onclick="openBudgetCeilingModal()" class="mt-4 text-[13px] font-semibold text-mint-200 underline underline-offset-4">Set a monthly budget</button>`
-          }
-          <div class="grid grid-cols-2 gap-2 mt-4">
-            <div class="rounded-2xl bg-white/10 px-3.5 py-3">
-              <p class="text-[11.5px] text-forest-200">${isCurrent ? "Safe to spend a day" : "Records"}</p>
-              <p class="font-display text-[17px] font-bold mt-0.5 tabular">${isCurrent ? (budget > 0 ? formatPHP(perDay) : "—") : spendRows.length}</p>
-            </div>
-            <div class="rounded-2xl bg-white/10 px-3.5 py-3">
-              <p class="text-[11.5px] text-forest-200">Money in</p>
-              <p class="font-display text-[17px] font-bold mt-0.5 tabular text-mint-300">${formatPHP(moneyIn)}</p>
-            </div>
-          </div>
+  if (!hero) return;
+  hero.innerHTML = `
+    <div class="hero on-hero">
+      <div class="hero-main">
+        <div class="hero-top"><p class="hero-date">${isCurrent ? now.toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" }) : monthLabel(ym, true)}</p><div class="md:hidden" data-period="dashboard"></div></div>
+        <h2 class="hero-line"><span class="${over ? "is-over" : "is-left"}">${first}</span> <span>${second}</span></h2>
+        ${
+          budget > 0
+            ? `<div class="hero-meter">
+                <div class="meter ${over ? "is-over" : ""}" role="img" aria-label="${Math.round(pct)}% of the budget spent"><span style="width:${pct}%"></span>${isCurrent ? `<b style="left:${(today / daysInMonth) * 100}%"></b>` : ""}</div>
+                <div class="hero-meter-text"><span>${roundMoney(spent)} spent</span><span>${roundMoney(budget)} budget</span></div>
+                ${perDay ? `<p class="hero-perday"><b>${roundMoney(perDay)} a day</b> for ${daysLeft === 1 ? "today" : `${daysLeft} more days`}</p>` : ""}
+              </div>`
+            : ""
+        }
+        <div class="hero-actions">
+          <button type="button" class="btn-primary" onclick="openAddSheet()">${icon("plus", "w-5 h-5")}<span>Add record</span></button>
+          ${budget <= 0 ? `<button type="button" class="btn-hero" onclick="openBudgetForm()">Set a monthly budget</button>` : nextBill && isCurrent ? `<button type="button" class="btn-hero" onclick="openPayBillForm('${jsArg(nextBill.id)}')"><span class="truncate">Pay ${esc(nextBill.name)}</span></button>` : `<button type="button" class="btn-hero" onclick="switchTab('expenses')">Open ledger</button>`}
         </div>
-      </div>`;
-    countUp(document.getElementById("home-spent"), spent);
-  }
+      </div>
+      <div class="hero-chart"><div class="hero-chart-head"><h3>${paceTitle}</h3>${legend}</div><div id="chart-pace-hero" class="chart" role="img" aria-label="${paceTitle}: ${roundMoney(spent)} spent${budget > 0 ? ` of ${roundMoney(budget)}` : ""}"></div></div>
+    </div>`;
 
-  // Wallets
+  // Wallet total, in pesos
   const accounts = appState.accounts || [];
-  const walletsHost = document.getElementById("home-wallets");
-  if (walletsHost) {
-    const total = sumBy(accounts, (a) => a.balance);
-    walletsHost.innerHTML = accounts.length
-      ? `<div class="flex items-baseline justify-between px-1 mb-2.5">
-           <h3 class="card-title">Wallets</h3>
-           <button type="button" class="btn-ghost -mr-2" onclick="switchTab('cashflow')">${formatPHP(total)} total ${icon("chevron-right", "w-4 h-4")}</button>
-         </div>
-         <div class="grid grid-flow-col auto-cols-[46%] sm:auto-cols-[30%] lg:auto-cols-[23%] gap-2.5 overflow-x-auto no-scrollbar -mx-4 px-4 md:mx-0 md:px-0">
-           ${accounts.map((a, i) => walletCardHTML(a, i, true)).join("")}
-         </div>`
-      : `<button type="button" onclick="openAccountModal()" class="pressable w-full flex items-center gap-3 p-4 rounded-[22px] border border-dashed border-forest-200 bg-white text-left anim-in">
-           <span class="w-11 h-11 rounded-2xl bg-forest-50 text-forest-700 flex items-center justify-center shrink-0">${icon("wallet", "w-5 h-5")}</span>
-           <span class="flex-1"><span class="block text-[14px] font-semibold text-ink">Track a wallet (optional)</span><span class="block text-[12px] text-slate-500">Add a bank, e-wallet or cash so linked records update its balance.</span></span>
-           ${icon("plus", "w-5 h-5 text-forest-600")}
-         </button>`;
-  }
+  const total = sumBy(accounts, walletInPHP);
+  const hasUSD = accounts.some((a) => currencyOf(a) === "USD");
+  const biggestIn = [...inRows].sort((a, b) => b.amount - a.amount)[0];
+  const inNote = biggestIn ? (biggestIn.fxCurrency ? `${formatMoney(biggestIn.fxAmount, biggestIn.fxCurrency)} into ${biggestIn.method}` : `${plural(inRows.length, "deposit")}`) : `Nothing yet in ${monthName}`;
+  const box = (label, value, note, onclick, good) => `<button type="button" class="hstat" onclick="${onclick}"><span class="hstat-label">${label}</span><span class="hstat-value">${value}</span><span class="hstat-note ${good ? "is-good" : ""}">${note}</span></button>`;
+  document.getElementById("home-stats").innerHTML =
+    box("Spent", bigMoney(spent), budget > 0 ? `of ${roundMoney(budget)} budget` : plural(spendRows.length, "record"), "switchTab('expenses')") +
+    (isCurrent && budget > 0
+      ? box("Safe to spend a day", roundMoney(perDay), perDay ? `for ${plural(daysLeft, "more day")}` : "The budget is used up", "openBudgetForm()", !!perDay)
+      : box("Records", String(spendRows.length), `in ${monthName}`, "switchTab('expenses')")) +
+    box("Money in", bigMoney(moneyIn), esc(inNote), "switchTab('expenses')") +
+    box("All wallets", bigMoney(total), hasUSD ? `at ${rateText(rateFor("USD"))} a dollar` : accounts.length ? plural(accounts.length, "wallet") : "Add your first wallet", "switchTab('cashflow')");
 
-  // Coming up
+  // Needs action
   const up = [];
-  (appState.bills || []).forEach((b) => {
-    if (b.status === "Paid") return;
-    const n = daysBetweenToday(b.dueDate);
-    if (n <= 7) up.push({ n, html: miniRow({ iconName: "calendar-clock", tone: n < 0 ? "bg-rose-100 text-rose-700" : "bg-sky-100 text-sky-700", title: b.name, sub: dueText(b.dueDate), right: formatPHP(b.actual || b.budgeted), onclick: `inspectBill('${jsArg(b.id)}')`, tag: n < 0 ? "tag-bad" : n <= 2 ? "tag-warn" : "" }) });
-  });
-  (appState.groceries || []).forEach((gr) => {
-    if (!gr.estDepletion) return;
-    const n = daysBetweenToday(gr.estDepletion);
-    if (n <= 3) up.push({ n: n + 0.5, html: miniRow({ iconName: "shopping-basket", tone: "bg-mint-100 text-mint-700", title: gr.name, sub: n < 0 ? "Probably ran out" : n === 0 ? "Runs out today" : `Runs out in ${n} day${n === 1 ? "" : "s"}`, right: formatPHP(gr.estPrice || gr.initialPrice), onclick: `inspectGrocery('${jsArg(gr.id)}')` }) });
-  });
-  (appState.credits || []).forEach((c) => {
-    const s = creditState(c);
-    if (s.done || s.daysToDue === null || s.daysToDue > 7) return;
-    const n = s.daysToDue;
-    up.push({
-      n: n + 0.1,
-      html: miniRow({
-        iconName: s.owe ? "landmark" : "hand-coins",
-        tone: n < 0 ? "bg-rose-100 text-rose-700" : "bg-indigo-100 text-indigo-700",
-        title: s.owe ? creditName(c) : `Collect from ${c.party}`,
-        sub: `${s.inst ? `${s.owe ? "Payment" : "Repayment"} ${s.paidUnits + 1} of ${c.count} · ` : ""}${dueText(s.nextDue)}`,
-        right: formatPHP(s.nextAmount),
-        onclick: `inspectCredit('${jsArg(c.id)}')`,
-        tag: n < 0 ? "tag-bad" : n <= 2 ? "tag-warn" : "",
-      }),
-    });
+  const act = (o) => up.push({ n: o.n, html: rowHTML({ ...o, tag: o.tag || shortDue(o.n), tagClass: o.n < 0 ? "tag-bad" : o.n <= 2 ? "tag-warn" : "tag-muted" }) });
+  due.bills.forEach((b) => act({ n: daysBetweenToday(b.dueDate), icon: billIcon(b.name), tone: "tone-bill", title: b.name, sub: `Due ${dueDay(b.dueDate)}`, amount: bigMoney(b.budgeted), onclick: `inspectBill('${jsArg(b.id)}')` }));
+  due.credits.forEach(({ c, s }) =>
+    act({ n: s.daysToDue, icon: s.owe ? "credit" : "hand-coins", tone: "tone-cred", title: s.owe ? creditName(c) : `Collect from ${c.party}`, sub: s.inst ? `${s.owe ? "Payment" : "Repayment"} ${s.paidUnits + 1} of ${c.count}` : `Due ${dueDay(s.nextDue)}`, amount: bigMoney(s.nextAmount), onclick: `inspectCredit('${jsArg(c.id)}')` })
+  );
+  (appState.groceries || []).forEach((g) => {
+    if (!g.estDepletion) return;
+    const n = daysBetweenToday(g.estDepletion);
+    if (n <= 3) act({ n, icon: "shopping-basket", tone: "tone-groc", title: g.name, sub: n < 0 ? "Probably ran out" : n === 0 ? "Runs out today" : `Runs out in about ${plural(n, "day")}`, amount: bigMoney(g.estPrice || g.initialPrice), tag: "Restock", onclick: `inspectGrocery('${jsArg(g.id)}')` });
   });
   const feed = feedOutlook();
   if (trackerOn("piggery") && feed.daily > 0 && feed.daysLeft <= 7) {
-    up.push({ n: feed.daysLeft - 0.2, html: miniRow({ iconName: "wheat", tone: "bg-sun-100 text-sun-700", title: "Lawog stock", sub: feed.daysLeft <= 0 ? "Out of feed — restock" : `About ${feed.daysLeft} day${feed.daysLeft === 1 ? "" : "s"} left`, right: `${feed.stock.toFixed(1)} kg`, onclick: "switchTab('piggery'); setPiggerySub('feeds')" }) });
+    act({ n: feed.daysLeft, icon: "wheat", tone: "tone-pig", title: "Lawog stock", sub: feed.daysLeft <= 0 ? "Out of feed" : `About ${plural(feed.daysLeft, "day")} left`, amount: `${feed.stock.toFixed(1)} kg`, tag: "Restock", onclick: "switchTab('piggery'); setPiggerySub('feeds')" });
   }
   up.sort((a, b) => a.n - b.n);
-  const upHost = document.getElementById("home-upcoming");
-  if (upHost) {
-    upHost.innerHTML = `
-      <div class="card-head"><h3 class="card-title">Coming up</h3><span class="tag ${up.length ? "tag-warn" : "tag-ok"}">${up.length ? `${up.length} to watch` : "All clear"}</span></div>
-      ${up.length ? `<div class="-mx-1">${up.slice(0, 6).map((u) => u.html).join("")}</div>` : `<p class="text-[13px] text-slate-500 py-4">No bills or payments due, collections, or groceries running out this week.</p>`}`;
-  }
+  const calm = (iconName, title, text) => `<div class="card-calm"><span class="calm-icon">${icon(iconName, "w-6 h-6")}</span><div><p class="calm-title">${title}</p><p class="calm-text">${text}</p></div></div>`;
+  document.getElementById("home-upcoming").innerHTML = `
+    <div class="card-head"><h3 class="card-title is-big">Needs action</h3>${up.length ? `<span class="tag tag-warn">${up.length} this week</span>` : ""}</div>
+    ${up.length ? `<div class="rows">${up.slice(0, 7).map((u) => u.html).join("")}</div>${up.length > 7 ? `<button type="button" class="link mt-3" onclick="switchTab('bills')">${up.length - 7} more</button>` : ""}` : calm("circle-check", "All clear", "No bills, payments, collections or restocks this week.")}`;
 
-  // Last 7 days
-  const days = [];
-  for (let k = 6; k >= 0; k--) {
-    const ds = getPastDate(k);
-    days.push({ ds, total: sumBy(getUnifiedExpensesList().filter((e) => !e.isInflow && (e.date || "").startsWith(ds)), (e) => e.amount) });
-  }
-  const maxDay = Math.max(1, ...days.map((d) => d.total));
-  const weekHost = document.getElementById("home-week");
-  if (weekHost) {
-    weekHost.innerHTML = `
-      <div class="card-head"><h3 class="card-title">Last 7 days</h3><span class="text-[13px] font-bold text-ink tabular">${formatPHP(sumBy(days, (d) => d.total))}</span></div>
-      <div class="bars">
-        ${days
-          .map((d, i) => {
-            const h = d.total > 0 ? Math.max(8, (d.total / maxDay) * 100) : 6;
-            const isT = i === 6;
-            return `<div class="bar ${isT ? "is-today" : ""} ${d.total > 0 ? "has-spend" : ""}" title="${dayLabel(d.ds)}: ${formatPHP(d.total)}">
-              <span class="text-[10.5px] font-semibold ${isT ? "text-forest-800" : "text-slate-500"} tabular">${d.total > 0 ? compactPHP(d.total) : ""}</span>
-              <span class="bar-fill" style="height:${h}%; animation-delay:${i * 40}ms"></span>
-              <span class="bar-label">${isT ? "Today" : parseLocalDate(d.ds).toLocaleDateString("en-US", { weekday: "narrow" })}</span>
-            </div>`;
-          })
-          .join("")}
-      </div>`;
-  }
+  // Wallets
+  document.getElementById("home-wallets").innerHTML = `
+    <div class="card-head"><h3 class="card-title">Wallets</h3><button type="button" class="link" onclick="switchTab('cashflow')">Open wallets</button></div>
+    ${accounts.length ? `<div class="rows">${walletEntries().map((w) => rowHTML(w)).join("")}</div>` : `${calm("wallet", "No wallets yet", "Add cash, a bank or Wise, and linked records keep its balance right.")}<button type="button" class="btn-secondary w-full mt-4" onclick="openWalletForm()">${icon("plus", "w-4 h-4")}<span>Add a wallet</span></button>`}`;
+
+  // Pace, for phones (the laptop has it in the dark panel)
+  document.getElementById("home-pace").innerHTML = `
+    <div class="card-head"><h3 class="card-title">${paceTitle}</h3></div>
+    <div id="chart-pace" class="chart is-short" role="img" aria-label="${paceTitle}"></div>${legend}`;
+
+  // Daily spending: the last 14 days up to today, or to the month's end
+  const lastDay = isCurrent ? getTodayString() : `${ym}-${String(daysInMonth).padStart(2, "0")}`;
+  const end = parseLocalDate(lastDay);
+  const days = Array.from({ length: 14 }, (_, k) => {
+    const d = new Date(end.getFullYear(), end.getMonth(), end.getDate() - 13 + k);
+    const ds = formatLocalDate(d);
+    return { ds, day: d.toLocaleDateString("en-US", { month: "short", day: "numeric" }), spent: 0 };
+  });
+  const dayMap = Object.fromEntries(days.map((d) => [d.ds, d]));
+  getUnifiedExpensesList().forEach((e) => {
+    const d = !e.isInflow && dayMap[(e.date || "").slice(0, 10)];
+    if (d) d.spent = round2(d.spent + e.amount);
+  });
+  const top = days.reduce((a, b) => (b.spent > a.spent ? b : a), days[0]);
+  document.getElementById("home-week").innerHTML = `
+    <div class="card-head"><h3 class="card-title">Daily spending</h3>${top.spent ? `<span class="card-note">Highest: ${roundMoney(top.spent)} on ${top.day}</span>` : ""}</div>
+    ${top.spent ? `<div id="chart-daily" class="chart" role="img" aria-label="Spending per day for 14 days. Highest ${roundMoney(top.spent)} on ${top.day}"></div>` : calm("activity", "No spending in these two weeks", "Each day's total shows here as you add records.")}`;
 
   // Where it went
   const byCat = {};
   spendRows.forEach((e) => (byCat[e.category || "Other"] = (byCat[e.category || "Other"] || 0) + e.amount));
   const cats = Object.entries(byCat).sort((a, b) => b[1] - a[1]);
-  const catHost = document.getElementById("home-cats");
-  if (catHost) {
-    catHost.innerHTML = `
-      <div class="card-head"><h3 class="card-title">Where it went</h3><button class="btn-ghost -mr-2" onclick="switchTab('expenses')">Ledger ${icon("chevron-right", "w-4 h-4")}</button></div>
-      ${
-        cats.length
-          ? `<div class="split mb-4">${cats.map(([c, v], i) => `<span style="width:${(v / spent) * 100}%; background:${catStyle(c).color}; animation-delay:${i * 60}ms"></span>`).join("")}</div>
-             <div class="space-y-2.5">${cats
-               .map(
-                 ([c, v]) => `<div class="flex items-center gap-3 text-[13.5px]">
-                   <span class="w-2.5 h-2.5 rounded-full shrink-0" style="background:${catStyle(c).color}"></span>
-                   <span class="flex-1 font-medium text-ink">${esc(catStyle(c).label)}</span>
-                   <span class="text-slate-500 tabular text-[12px]">${Math.round((v / spent) * 100)}%</span>
-                   <span class="font-semibold tabular w-24 text-right">${formatPHP(v)}</span>
-                 </div>`
-               )
-               .join("")}</div>`
-          : `<p class="text-[13px] text-slate-500 py-4">Nothing spent ${isCurrent ? "yet this month" : "in this month"}.</p>`
-      }`;
-  }
+  const share = (v) => {
+    const p = (v / spent) * 100;
+    return p < 1 ? "<1%" : `${Math.round(p)}%`;
+  };
+  document.getElementById("home-cats").innerHTML = `
+    <div class="card-head"><h3 class="card-title">Where it went</h3><button type="button" class="link" onclick="switchTab('expenses')">Open ledger</button></div>
+    ${
+      cats.length
+        ? `<div class="share"><div class="share-ring"><div id="chart-share" class="chart" aria-hidden="true"></div><div class="share-mid"><span>Spent</span><b>${roundMoney(spent)}</b></div></div>
+           <div class="share-list">${cats.map(([c, v]) => `<button type="button" class="share-row" onclick="openCategory('${jsArg(c)}')"><i style="background:var(--${catStyle(c).color})"></i><span>${esc(catStyle(c).label)}</span><b>${roundMoney(v)}</b><em>${share(v)}</em></button>`).join("")}</div></div>`
+        : calm("receipt-text", `Nothing spent ${isCurrent ? "yet" : `in ${monthName}`}`, "Your categories show here with their share of the month.")
+    }`;
 
-  // Recent activity
+  // Recent records
   const recent = getUnifiedExpensesList()
     .sort((a, b) => String(b.date || "").localeCompare(String(a.date || "")) || Number(b.id || 0) - Number(a.id || 0))
     .slice(0, 6);
-  const recentHost = document.getElementById("home-recent");
-  if (recentHost) {
-    recentHost.innerHTML = `
-      <div class="card-head"><h3 class="card-title">Recent</h3><button class="btn-ghost -mr-2" onclick="switchTab('expenses')">See all ${icon("chevron-right", "w-4 h-4")}</button></div>
-      ${recent.length ? `<div class="-mx-4 md:-mx-5 -mb-4 md:-mb-5 border-t border-slate-100">${recent.map((e, i) => ledgerRow(e, i, { withDay: true })).join("")}</div>` : `<p class="text-[13px] text-slate-500 py-4">Your latest records will show up here. Tap + to add one.</p>`}`;
-  }
+  document.getElementById("home-recent").innerHTML = `
+    <div class="card-head"><h3 class="card-title">Latest records</h3><button type="button" class="link" onclick="switchTab('expenses')">See all</button></div>
+    ${recent.length ? `<div class="rows is-split">${recent.map((e, i) => ledgerRow(e, i, { withDay: true })).join("")}</div>` : calm("receipt-text", "No records yet", "Tap Add record to log your first one.")}`;
+
+  renderPeriod("dashboard");
+  paceChart("chart-pace-hero", pace, { dark: true, hasPace: budget > 0, animate });
+  paceChart("chart-pace", pace, { hasPace: budget > 0, animate });
+  if (top.spent) dailyChart("chart-daily", days.map(({ day, spent: s }) => ({ day, spent: s })), animate);
+  if (cats.length) shareChart("chart-share", cats.map(([c, v], i) => ({ id: `c${i}`, label: catStyle(c).label, color: catStyle(c).color, value: round2(v) })), animate);
 }
 
-function compactPHP(v) {
-  if (v >= 1000) return "₱" + (v / 1000).toFixed(v >= 10000 ? 0 : 1) + "k";
-  return "₱" + Math.round(v);
-}
-
-function miniRow({ iconName, tone, title, sub, right, onclick, tag }) {
-  return `<button type="button" class="row rounded-2xl" onclick="${onclick}">
-    <span class="row-icon ${tone}">${icon(iconName)}</span>
-    <span class="row-main"><span class="row-title block">${esc(title)}</span><span class="row-sub block">${tag ? `<span class="tag ${tag} mr-1">${esc(sub)}</span>` : esc(sub)}</span></span>
-    <span class="row-amount">${right}</span>
-  </button>`;
-}
-
-function walletClass(a) {
-  const t = (a.type || "").toLowerCase();
-  if (t.includes("e-wallet")) return "wallet-ewallet";
-  if (t.includes("bank")) return "wallet-bank";
-  if (t.includes("cash") || t.includes("physical")) return "wallet-cash";
-  return "wallet-other";
+// From the ring on Home: the ledger, narrowed to one category and the same month
+function openCategory(cat) {
+  Object.assign(VIEW.expenses, { month: VIEW.dashboard.month, today: false, limit: 30 });
+  VIEW.expenses.filters.category = cat;
+  switchTab("expenses");
 }
 
 // Stored wallet types are kept as-is; this is how they read on screen
-const WALLET_TYPE_LABELS = { "e-wallet": "E-wallet", "physical wallet": "Cash", "bank account": "Bank", "emergency stash": "Savings jar" };
+const WALLET_TYPE_LABELS = { "e-wallet": "E-wallet", "physical wallet": "Cash", "bank account": "Bank", "emergency stash": "Savings jar", wise: "Wise" };
 function walletTypeLabel(type) {
   return WALLET_TYPE_LABELS[String(type || "").trim().toLowerCase()] || type || "Wallet";
 }
+function walletIcon(a) {
+  const t = (a.type || "").toLowerCase();
+  if (t === "wise") return currencyOf(a) === "USD" ? "dollar" : "peso";
+  if (t.includes("e-wallet")) return "smartphone";
+  if (t.includes("bank")) return "landmark";
+  if (t.includes("stash")) return "jar";
+  if (t.includes("cash") || t.includes("physical")) return "banknote";
+  return "wallet";
+}
 
-function walletCardHTML(a, i = 0, compact = false) {
-  return `<button type="button" class="wallet-card ${walletClass(a)} anim-in" style="--i:${i}" onclick="openWalletSheet('${jsArg(a.id)}')">
-    <span class="w-ring"></span>
-    <span class="relative"><span class="w-type block">${esc(walletTypeLabel(a.type))}</span><span class="w-name block mt-0.5">${esc(a.name)}</span></span>
-    <span class="relative w-bal ${compact ? "" : "text-[22px]"}">${formatPHP(a.balance)}</span>
-  </button>`;
+/** Wallets as rows, with each Wise account's currencies gathered into one. */
+function walletEntries({ groups = true } = {}) {
+  const out = [];
+  const seen = new Set();
+  (appState.accounts || []).forEach((a) => {
+    if (a.group) {
+      if (seen.has(a.group) || !groups) return;
+      seen.add(a.group);
+      const rows = walletGroup(a.group);
+      out.push({ icon: "globe", tone: "tone-bill", title: a.group, sub: rows.map((r) => formatMoney(r.balance, currencyOf(r))).join(" + "), amount: bigMoney(sumBy(rows, walletInPHP)), onclick: `openWiseSheet('${jsArg(a.group)}')` });
+    } else out.push({ icon: walletIcon(a), tone: "tone-pri", title: a.name, sub: walletTypeLabel(a.type), amount: bigMoney(walletInPHP(a)), onclick: `openWalletSheet('${jsArg(a.id)}')` });
+  });
+  return out;
 }
 
 // =====================================================
@@ -831,10 +906,10 @@ function ledgerRow(e, i, { withDay = false } = {}) {
       icon: cs.icon,
       tone: cs.tone,
       title: ledgerTitle(e, cs.label),
-      sub: `${cs.label} · ${walletLabel(e.method || e.payment_method)}`,
+      sub: `${e.fxAmount ? `${formatMoney(e.fxAmount, e.fxCurrency)} · ` : ""}${walletLabel(e.method || e.payment_method)}`,
       cols: [esc(cs.label), esc(walletLabel(e.method || e.payment_method))],
       amount: `${e.isInflow ? "+" : "−"}${formatPHP(e.amount)}`,
-      amountClass: e.isInflow ? "text-mint-600" : "",
+      amountClass: e.isInflow ? "is-good" : "",
       meta,
       onclick: `inspectExpense('${jsArg(e.id)}')`,
     },
@@ -856,50 +931,74 @@ function renderLedgerView() {
   const out = sumBy(scoped.filter((e) => !e.isInflow), (e) => e.amount);
   const inn = sumBy(scoped.filter((e) => e.isInflow), (e) => e.amount);
   document.getElementById("expenses-stats").innerHTML =
-    statHTML(`Spent ${scopeText("expenses")}`, formatPHP(out), `${scoped.filter((e) => !e.isInflow).length} records`, true, 0) +
+    statHTML(`Spent ${scopeText("expenses")}`, bigMoney(out), `${scoped.filter((e) => !e.isInflow).length} records`, true, 0) +
     statHTML("Money in", formatPHP(inn), "Deposits and income", false, 1) +
     statHTML("Net", `${inn - out >= 0 ? "+" : "−"}${formatPHP(Math.abs(inn - out))}`, inn - out >= 0 ? "You're ahead" : "More out than in", false, 2);
 
   document.getElementById("expenses-view").innerHTML = list.length
     ? groupedListHTML("expenses", list, { date: (e) => e.date, amount: (e) => (e.isInflow ? 0 : e.amount), row: ledgerRow, head: ["Description", "Category", "Wallet", "Amount"] })
-    : emptyHTML({ iconName: "receipt-text", title: "Nothing here yet", text: st.search || activeFilterCount("expenses") ? "No records match your search or filters." : `No records ${scopeText("expenses")}. Tap + to log one.`, action: "openAddSheet()", actionLabel: "Add record" });
+    : emptyHTML({ iconName: "receipt-text", title: "Nothing here yet", text: st.search || activeFilterCount("expenses") ? "No records match your search or filters." : `No records ${scopeText("expenses")}. Tap + to log one.`, action: "openAddSheet()", actionLabel: "Add record", prev: "expenses" });
 }
 
 // =====================================================
 // WALLETS
 // =====================================================
+function wiseCardHTML(group) {
+  const rows = walletGroup(group);
+  return `<div class="wise on-hero">
+    <button type="button" class="wise-head" onclick="openWiseSheet('${jsArg(group)}')">
+      <span class="wise-icon">${icon("globe", "w-5 h-5")}</span><span class="wise-name">${esc(group)}</span><span class="wise-total">${bigMoney(sumBy(rows, walletInPHP))}</span>
+    </button>
+    ${rows
+      .map((r) => {
+        const cur = currencyOf(r);
+        return `<button type="button" class="wise-row" onclick="openWalletSheet('${jsArg(r.id)}')"><span class="wise-cur">${icon(CURRENCIES[cur].icon, "w-5 h-5")}</span><span class="wise-text"><b>${CURRENCIES[cur].name}</b>${cur !== "PHP" ? `<span>about ${roundMoney(walletInPHP(r))}</span>` : ""}</span><span class="wise-bal">${formatMoney(r.balance, cur)}</span></button>`;
+      })
+      .join("")}
+    <div class="wise-actions">
+      <button type="button" class="btn-hero" onclick="openMoneyInForm({ wallet: '${jsArg((rows.find((r) => currencyOf(r) === "USD") || rows[0]).name)}' })">${icon("arrow-down-left", "w-4 h-4")}<span>Add</span></button>
+      <button type="button" class="btn-hero" onclick="openConvertForm()">${icon("repeat", "w-4 h-4")}<span>Convert</span></button>
+      <button type="button" class="btn-hero" onclick="openTransferForm({ fromName: '${jsArg((rows.find((r) => currencyOf(r) === "PHP") || rows[0]).name)}' })">${icon("arrow-left-right", "w-4 h-4")}<span>Move</span></button>
+    </div>
+  </div>`;
+}
+
 function renderWalletsView() {
   const st = VIEW.cashflow;
   const accounts = appState.accounts || [];
-  const total = sumBy(accounts, (a) => a.balance);
+  const total = sumBy(accounts, walletInPHP);
+  const groups = [...new Set(accounts.filter((a) => a.group).map((a) => a.group))];
+  const others = walletEntries({ groups: false });
+  const hasUSD = accounts.some((a) => currencyOf(a) === "USD");
   const host = document.getElementById("cashflow-wallets");
   host.innerHTML = accounts.length
-    ? `<div class="rounded-[28px] bg-white border border-forest-100/70 p-4 anim-in">
-         <div class="flex items-baseline justify-between mb-3 px-1">
-           <span class="text-[13px] font-semibold text-slate-500">All wallets</span>
-           <span id="wallet-total" class="font-display text-[26px] font-bold text-ink tabular">${formatPHP(total)}</span>
-         </div>
-         <div class="grid grid-cols-2 lg:grid-cols-4 gap-2.5">${accounts.map((a, i) => walletCardHTML(a, i)).join("")}</div>
+    ? `<div class="wtotal">
+         <div><p class="wtotal-label">Everything, in pesos</p><p class="wtotal-value">${bigMoney(total)}</p></div>
+         ${hasUSD ? `<button type="button" class="rate-chip" onclick="openRateForm()"><span>$1 = <b>${rateText(rateFor("USD"))}</b></span><span class="rate-day">${esc(dayLabel((appState.fxRates.USD || {}).date).toLowerCase())}</span>${icon("pencil", "w-4 h-4")}</button>` : ""}
+       </div>
+       <div class="wgrid ${groups.length && others.length ? "is-two" : ""}">
+         ${groups.map(wiseCardHTML).join("")}
+         ${others.length ? `<div class="list">${others.map((w, i) => rowHTML(w, i)).join("")}</div>` : ""}
        </div>`
-    : emptyHTML({ iconName: "wallet", title: "No wallets yet — that's fine", text: "Records work without a wallet. Add one if you want its balance to go down when you link a record to it, and to get warned when it can't cover a purchase.", action: "openAccountModal()", actionLabel: "Add a wallet" });
+    : emptyHTML({ iconName: "wallet", title: "No wallets yet", text: "Records work without one. Add a wallet and linked records keep its balance right, and you get a warning before you overspend it.", action: "openAccountModal()", actionLabel: "Add a wallet" });
 
   let list = getUnifiedCashTransactionsList().filter((t) => inScope("cashflow", t.date));
   const scoped = list;
   if (st.filters.type !== "all") list = list.filter((t) => t.type === st.filters.type);
   if (st.filters.wallet !== "all") list = list.filter((t) => (t.accountName || "").toLowerCase() === st.filters.wallet.toLowerCase() || (t.type === "Transfer" && walletNameById(t.refId) === st.filters.wallet));
   if (st.search) list = list.filter((t) => `${t.category} ${t.notes} ${t.accountName} ${t.person}`.toLowerCase().includes(st.search));
-  list = sortList(list, st.sort, { date: (t) => `${t.date || ""} ${String(t.id).padStart(8, "0")}`, amount: (t) => t.amount, name: (t) => t.category });
+  list = sortList(list, st.sort, { date: (t) => `${t.date || ""} ${String(t.id).padStart(8, "0")}`, amount: (t) => t.php, name: (t) => t.category });
 
-  const inn = sumBy(scoped.filter((t) => t.type === "Inflow"), (t) => t.amount);
-  const out = sumBy(scoped.filter((t) => t.type === "Outflow"), (t) => t.amount);
+  const inn = sumBy(scoped.filter((t) => t.type === "Inflow"), (t) => t.php);
+  const out = sumBy(scoped.filter((t) => t.type === "Outflow"), (t) => t.php);
   document.getElementById("cashflow-stats").innerHTML =
-    statHTML(`Money in ${scopeText("cashflow")}`, formatPHP(inn), `${scoped.filter((t) => t.type === "Inflow").length} deposits`, true, 0) +
-    statHTML("Paid from wallets", formatPHP(out), "Linked records", false, 1) +
+    statHTML(`Received ${scopeText("cashflow")}`, bigMoney(inn), `${scoped.filter((t) => t.type === "Inflow").length} deposits`, false, 0) +
+    statHTML("Paid from wallets", bigMoney(out), "Linked records", false, 1) +
     statHTML("Transfers", String(scoped.filter((t) => t.type === "Transfer").length), "Between wallets", false, 2);
 
   document.getElementById("cashflow-view").innerHTML = list.length
-    ? groupedListHTML("cashflow", list, { date: (t) => t.date, amount: (t) => (t.type === "Outflow" ? t.amount : 0), row: cashRow, head: ["Activity", "Wallet", "Type", "Amount"] })
-    : emptyHTML({ iconName: "arrow-left-right", title: "No wallet activity", text: `Nothing moved in or out of a wallet ${scopeText("cashflow")}.` });
+    ? groupedListHTML("cashflow", list, { date: (t) => t.date, amount: (t) => (t.type === "Outflow" ? t.php : 0), row: cashRow, head: ["Activity", "Wallet", "Type", "Amount"] })
+    : emptyHTML({ iconName: "arrow-left-right", title: "No wallet activity", text: `Nothing moved in or out of a wallet ${scopeText("cashflow")}.`, prev: "cashflow" });
 }
 
 function walletNameById(id) {
@@ -910,17 +1009,22 @@ function walletNameById(id) {
 function cashRow(t, i) {
   const isIn = t.type === "Inflow";
   const isTr = t.type === "Transfer";
-  const title = isTr ? `${t.accountName || "Wallet"} → ${walletNameById(t.refId) || "Wallet"}` : t.category || (isIn ? "Money in" : "Payment");
-  const sub = isTr ? (t.notes || "Transfer") : `${t.accountName || "No wallet"}${t.notes ? " · " + t.notes : ""}`;
+  const title = isTr ? `${t.accountName || "Wallet"} to ${walletNameById(t.refId) || "wallet"}` : t.category || (isIn ? "Money in" : "Payment");
+  const bits = [];
+  if (isTr && t.receivedCurrency !== t.currency) bits.push(`${formatMoney(t.received, t.receivedCurrency)} arrived`);
+  if (isTr && t.fee > 0) bits.push(`${formatMoney(t.fee, t.currency)} fee`);
+  if (isTr && t.notes) bits.push(t.notes);
+  const sub = isTr ? bits.join(" · ") || "Moved between wallets" : `${t.accountName || "No wallet"}${t.notes ? " · " + t.notes : ""}`;
   return rowHTML(
     {
-      icon: isTr ? "arrow-left-right" : isIn ? "arrow-down-left" : "arrow-up-right",
-      tone: isTr ? "bg-sky-100 text-sky-700" : isIn ? "bg-mint-100 text-mint-700" : "bg-rose-50 text-rose-600",
+      icon: isTr ? (t.receivedCurrency !== t.currency ? "repeat" : "arrow-left-right") : isIn ? "arrow-down-left" : "arrow-up-right",
+      tone: isIn ? "tone-pri" : isTr ? "tone-bill" : "tone-pers",
       title,
       sub,
       cols: [esc(t.accountName || "—"), esc(isTr ? "Transfer" : isIn ? "Money in" : "Spending")],
-      amount: `${isTr ? "" : isIn ? "+" : "−"}${formatPHP(t.amount)}`,
-      amountClass: isIn ? "text-mint-600" : "",
+      amount: `${isTr ? "" : isIn ? "+" : "−"}${formatMoney(t.amount, t.currency)}`,
+      amountClass: isIn ? "is-good" : "",
+      meta: t.currency !== "PHP" && t.php ? roundMoney(t.php) : "",
       onclick: `openCashRecord('${jsArg(t.id)}')`,
     },
     i
@@ -933,42 +1037,101 @@ function openCashRecord(id) {
   // Wallet rows from records open the ledger line they belong to
   if (t.type !== "Transfer" && t.refType === "ledger" && (appState.expenses || []).some((e) => String(e.id) === String(t.refId))) return inspectExpense(t.refId);
   const isTr = t.type === "Transfer";
+  const cross = isTr && t.receivedCurrency !== t.currency;
+  const moved = round2(t.amount - t.fee);
+  const rate = cross ? (t.currency === "PHP" ? moved / t.received : t.received / moved) : 0;
   openRecordSheet({
-    iconName: isTr ? "arrow-left-right" : t.type === "Inflow" ? "arrow-down-left" : "arrow-up-right",
-    tone: isTr ? "bg-sky-100 text-sky-700" : t.type === "Inflow" ? "bg-mint-100 text-mint-700" : "bg-rose-50 text-rose-600",
-    title: isTr ? "Transfer" : t.category || t.type,
-    amount: formatPHP(t.amount),
+    iconName: isTr ? (cross ? "repeat" : "arrow-left-right") : t.type === "Inflow" ? "arrow-down-left" : "arrow-up-right",
+    tone: isTr ? "tone-pri" : t.type === "Inflow" ? "tone-pri" : "tone-bad",
+    title: isTr ? (cross ? "Conversion" : "Transfer") : t.category || t.type,
+    amount: formatMoney(t.amount, t.currency),
     fields: [
       ["Date", dayLabel(t.date)],
-      ...(isTr ? [["From", t.accountName], ["To", walletNameById(t.refId) || "—"]] : [["Wallet", t.accountName || "No wallet"], ["Type", t.type === "Inflow" ? "Money in" : "Spending"]]),
+      ...(isTr
+        ? [["From", t.accountName], ["To", walletNameById(t.refId) || "A removed wallet"], ...(t.fee > 0 ? [["Fee", formatMoney(t.fee, t.currency)]] : []), ...(cross ? [["Rate", `${rateText(rate)} a dollar`]] : []), ...(t.fee > 0 || cross ? [["Arrived", formatMoney(t.received, t.receivedCurrency)]] : [])]
+        : [["Wallet", t.accountName || "No wallet"], ["Type", t.type === "Inflow" ? "Money in" : "Spending"]]),
       ...(t.notes ? [["Note", t.notes]] : []),
     ],
-    actions: isTr ? [{ label: "Undo transfer", iconName: "undo-2", style: "btn-danger-soft", onclick: `confirmDelete('transfer', '${jsArg(t.id)}')` }] : [],
+    actions: isTr ? [{ label: cross ? "Undo conversion" : "Undo transfer", iconName: "undo-2", style: "btn-danger-soft", onclick: `confirmDelete('transfer', '${jsArg(t.id)}')` }] : [],
+  });
+}
+
+// The latest movements of some wallets, inside their sheet
+function walletMovesHTML(accounts) {
+  const ids = accounts.map((a) => String(a.id));
+  const rows = getUnifiedCashTransactionsList()
+    .filter((t) => ids.includes(String(t.accountId)) || (t.type === "Transfer" && ids.includes(String(t.refId))))
+    .sort((a, b) => String(b.date || "").localeCompare(String(a.date || "")) || Number(b.id) - Number(a.id))
+    .slice(0, 6);
+  if (!rows.length) return "";
+  return `<p class="sheet-sub">Latest</p><div class="rows">${rows
+    .map((t) => {
+      const into = t.type === "Inflow" || (t.type === "Transfer" && ids.includes(String(t.refId)) && !ids.includes(String(t.accountId)));
+      const inside = t.type === "Transfer" && ids.includes(String(t.refId)) && ids.includes(String(t.accountId));
+      const amount = into && t.type === "Transfer" ? formatMoney(t.received, t.receivedCurrency) : formatMoney(t.amount, t.currency);
+      return rowHTML({
+        icon: t.type === "Transfer" ? (t.receivedCurrency !== t.currency ? "repeat" : "arrow-left-right") : into ? "arrow-down-left" : "arrow-up-right",
+        tone: into ? "tone-pri" : "tone-pers",
+        title: t.type === "Transfer" ? `${t.accountName} to ${walletNameById(t.refId) || "wallet"}` : t.notes || t.category,
+        sub: dayLabel(t.date),
+        amount: `${inside ? "" : into ? "+" : "−"}${amount}`,
+        amountClass: into ? "is-good" : "",
+        onclick: `openCashRecord('${jsArg(t.id)}')`,
+      });
+    })
+    .join("")}</div>`;
+}
+
+function openWiseSheet(group) {
+  const rows = walletGroup(group);
+  if (!rows.length) return;
+  const usd = rows.find((r) => currencyOf(r) === "USD") || rows[0];
+  const php = rows.find((r) => currencyOf(r) === "PHP") || rows[0];
+  openRecordSheet({
+    iconName: "globe",
+    tone: "tone-pri",
+    title: group,
+    subtitle: "Everything in it, in pesos",
+    amount: formatPHP(sumBy(rows, walletInPHP)),
+    extraHTML: `
+      <div class="cur-cards">${rows
+        .map((r) => `<button type="button" class="cur-card" onclick="openWalletSheet('${jsArg(r.id)}')"><span>${icon(CURRENCIES[currencyOf(r)].icon, "w-5 h-5")}${CURRENCIES[currencyOf(r)].name}</span><b>${formatMoney(r.balance, currencyOf(r))}</b><em>${currencyOf(r) === "PHP" ? "Ready to spend" : `about ${roundMoney(walletInPHP(r))}`}</em></button>`)
+        .join("")}</div>
+      <button type="button" class="rate-line" onclick="closeSheets(); openRateForm()"><span>One dollar is <b>${rateText(rateFor("USD"))}</b></span><span class="link">Change rate</span></button>
+      <div class="act-row">
+        <button type="button" class="btn-primary" onclick="closeSheets(); openMoneyInForm({ wallet: '${jsArg(usd.name)}' })">${icon("arrow-down-left", "w-4 h-4")}<span>Add</span></button>
+        <button type="button" class="btn-secondary" onclick="closeSheets(); openConvertForm()">${icon("repeat", "w-4 h-4")}<span>Convert</span></button>
+        <button type="button" class="btn-secondary" onclick="closeSheets(); openTransferForm({ fromName: '${jsArg(php.name)}' })">${icon("arrow-left-right", "w-4 h-4")}<span>Move</span></button>
+      </div>
+      ${walletMovesHTML(rows)}`,
+    actions: [
+      { label: "Edit", iconName: "pencil", style: "btn-secondary", onclick: `closeSheets(); openWiseForm('${jsArg(group)}')` },
+      { label: "Delete", iconName: "trash-2", style: "btn-danger-soft", onclick: `confirmDelete('wallet-group', '${jsArg(group)}')` },
+    ],
   });
 }
 
 function openWalletSheet(id) {
   const a = (appState.accounts || []).find((x) => String(x.id) === String(id));
   if (!a) return;
+  const cur = currencyOf(a);
   const tx = (appState.cashTransactions || []).filter((t) => String(t.accountId) === String(a.id) || (t.accountName || "").toLowerCase() === a.name.toLowerCase());
-  const monthIn = sumBy(tx.filter((t) => t.type === "Inflow" && (t.date || "").startsWith(getCurrentMonthString())), (t) => t.amount);
-  const monthOut = sumBy(tx.filter((t) => t.type === "Outflow" && (t.date || "").startsWith(getCurrentMonthString())), (t) => t.amount);
+  const inMonth = (type) => sumBy(tx.filter((t) => t.type === type && (t.date || "").startsWith(getCurrentMonthString())), (t) => t.amount);
+  const activity = { label: "All activity", iconName: "list", style: "btn-secondary", onclick: `closeSheets(); VIEW.cashflow.filters.wallet='${jsArg(a.name)}'; switchTab('cashflow')` };
   openRecordSheet({
-    iconName: "wallet",
-    tone: "bg-forest-100 text-forest-700",
+    iconName: walletIcon(a),
+    tone: "tone-pri",
     title: a.name,
-    subtitle: walletTypeLabel(a.type),
-    amount: formatPHP(a.balance),
+    subtitle: cur === "PHP" ? walletTypeLabel(a.type) : `About ${formatPHP(walletInPHP(a))} at today's rate`,
+    amount: formatMoney(a.balance, cur),
     fields: [
-      ["In this month", formatPHP(monthIn)],
-      ["Out this month", formatPHP(monthOut)],
-      ["Activity", `${tx.length} record${tx.length === 1 ? "" : "s"}`],
+      ["In this month", formatMoney(inMonth("Inflow"), cur)],
+      ["Out this month", formatMoney(inMonth("Outflow"), cur)],
     ],
-    actions: [
-      { label: "Edit", iconName: "pencil", style: "btn-secondary", onclick: `closeSheets(); openWalletForm('${jsArg(a.id)}')` },
-      { label: "Activity", iconName: "list", style: "btn-secondary", onclick: `closeSheets(); VIEW.cashflow.filters.wallet='${jsArg(a.name)}'; switchTab('cashflow')` },
-      { label: "Delete", iconName: "trash-2", style: "btn-danger-soft", onclick: `confirmDelete('wallet', '${jsArg(a.id)}')` },
-    ],
+    extraHTML: walletMovesHTML([a]),
+    actions: a.group
+      ? [{ label: `Open ${a.group}`, iconName: "globe", style: "btn-secondary", onclick: `openWiseSheet('${jsArg(a.group)}')` }, activity]
+      : [activity, { label: "Edit", iconName: "pencil", style: "btn-secondary", onclick: `closeSheets(); openWalletForm('${jsArg(a.id)}')` }, { label: "Delete", iconName: "trash-2", style: "btn-danger-soft", onclick: `confirmDelete('wallet', '${jsArg(a.id)}')` }],
   });
 }
 
@@ -995,9 +1158,9 @@ function renderGroceryView() {
   const all = appState.groceries || [];
   const monthSpend = sumBy(getUnifiedExpensesList().filter((e) => e.category === "Groceries" && (e.date || "").startsWith(getCurrentMonthString())), (e) => e.amount);
   document.getElementById("grocery-stats").innerHTML =
-    statHTML("Spent this month", formatPHP(monthSpend), `${all.length} items tracked`, true, 0) +
-    statHTML("Run out", String(all.filter((g) => groceryStock(g) === "out").length), "Time to restock", false, 1) +
-    statHTML("Running low", String(all.filter((g) => groceryStock(g) === "soon").length), "Within 7 days", false, 2);
+    statHTML("To buy soon", ((n) => `${n} thing${n === 1 ? "" : "s"}`)(all.filter((g) => groceryStock(g) !== "ok").length), `${all.length} item${all.length === 1 ? "" : "s"} tracked`, true, 0) +
+    statHTML("Spent this month", bigMoney(monthSpend), "On groceries", false, 1) +
+    statHTML("Run out", String(all.filter((g) => groceryStock(g) === "out").length), "Time to restock", false, 2);
 
   const host = document.getElementById("grocery-view");
   if (!list.length) {
@@ -1038,14 +1201,27 @@ function groceryRunout(g) {
   return `in ${n}d`;
 }
 
+// How much of the item is probably left, from when it was bought to when it runs out
+function stockMini(g) {
+  const a = parseLocalDate(g.lastBought);
+  const b = parseLocalDate(g.estDepletion);
+  if (!a || !b || b <= a) return "";
+  const left = Math.max(0, Math.min(1, daysBetweenToday(g.estDepletion) / Math.round((b - a) / 86400000)));
+  return `<span class="stock-mini is-${groceryStock(g)}" aria-hidden="true"><i style="width:${Math.max(4, left * 100)}%"></i></span>`;
+}
+
 function groceryRow(g, i) {
-  const [txt, cls] = STOCK_TEXT[groceryStock(g)];
+  const [txt] = STOCK_TEXT[groceryStock(g)];
+  const n0 = (x) => {
+    const r = groceryRunout(x);
+    return r === "Today" ? "runs out today" : r.startsWith("in ") ? `${r.slice(3, -1)} days left` : r;
+  };
   return rowHTML(
     {
       icon: "shopping-basket",
-      tone: "bg-mint-100 text-mint-700",
+      tone: "tone-groc",
       title: g.name,
-      subHTML: `<span class="tag ${cls} mr-1.5">${txt}</span>${esc(formatRelativeDate(g.lastBought))}`,
+      subHTML: `${stockMini(g)}<span>${esc(g.estDepletion ? n0(g) : txt)}</span>`,
       cols: [esc(g.category || "—"), esc(groceryRunout(g))],
       amount: formatPHP(g.estPrice || g.initialPrice),
       meta: g.lastQuantity > 1 ? `× ${g.lastQuantity}` : "",
@@ -1092,11 +1268,11 @@ function creditDueLane(s) {
 function creditDueCard({ c, s }, i) {
   const lane = creditDueLane(s);
   return `<div class="kcard anim-in cursor-pointer" style="--i:${Math.min(i, 12)}" role="button" tabindex="0" onclick="inspectCredit('${jsArg(c.id)}')" onkeydown="if(event.key==='Enter'){inspectCredit('${jsArg(c.id)}')}">
-    <div class="kcard-top"><span class="kcard-title">${esc(creditName(c))}</span><span class="tag tag-credit">${icon("landmark", "w-3 h-3")}Credit</span></div>
+    <div class="kcard-top"><span class="kcard-title">${esc(creditName(c))}</span><span class="tag tag-credit">${icon("credit", "w-3 h-3")}Credit</span></div>
     <div class="kcard-amount">${formatPHP(s.nextAmount)}</div>
     <div class="kcard-foot">
-      <span class="text-[12px] font-semibold ${lane === "overdue" ? "text-rose-600" : "text-slate-500"}">${dueText(s.nextDue)}${s.inst ? ` · ${s.paidUnits + 1}/${c.count}` : ""}</span>
-      <button type="button" class="pressable h-8 px-3 rounded-full bg-forest-800 text-white text-[12px] font-bold" onclick="event.stopPropagation(); openCreditPayForm('${jsArg(c.id)}')">Pay</button>
+      <span class="text-[12px] font-semibold ${lane === "overdue" ? "is-bad" : "text-slate-500"}">${dueText(s.nextDue)}${s.inst ? ` · ${s.paidUnits + 1}/${c.count}` : ""}</span>
+      <button type="button" class="btn-mini" onclick="event.stopPropagation(); openCreditPayForm('${jsArg(c.id)}')">Pay</button>
     </div>
   </div>`;
 }
@@ -1105,12 +1281,13 @@ function creditDueRow({ c, s }, i) {
   const lane = creditDueLane(s);
   return rowHTML(
     {
-      icon: "landmark",
-      tone: lane === "overdue" ? "bg-rose-100 text-rose-700" : "bg-indigo-100 text-indigo-700",
+      icon: "credit",
+      tone: lane === "overdue" ? "tone-bad" : "tone-cred",
       title: creditName(c),
       sub: `Credit · ${s.inst ? `payment ${s.paidUnits + 1} of ${c.count} · ` : ""}${dueText(s.nextDue)}`,
       cols: [esc(c.party || "—"), esc(shortDate(s.nextDue))],
       amount: formatPHP(s.nextAmount),
+      action: { label: "Pay", onclick: `openCreditPayForm('${jsArg(c.id)}')` },
       onclick: `inspectCredit('${jsArg(c.id)}')`,
     },
     i
@@ -1178,8 +1355,8 @@ function billCard(b, i) {
     <div class="kcard-top"><span class="kcard-title">${esc(b.name)}</span><span class="tag tag-muted">${esc(b.frequency || "")}</span></div>
     <div class="kcard-amount">${formatPHP(paid ? b.actual || b.budgeted : b.budgeted)}</div>
     <div class="kcard-foot">
-      <span class="text-[12px] font-semibold ${lane === "overdue" ? "text-rose-600" : "text-slate-500"}">${paid ? `Next due ${shortDate(b.dueDate)}` : dueText(b.dueDate)}</span>
-      ${paid ? `<span class="tag tag-ok">${icon("check", "w-3 h-3")}Paid</span>` : `<button type="button" class="pressable h-8 px-3 rounded-full bg-forest-800 text-white text-[12px] font-bold" onclick="event.stopPropagation(); promptPayBill('${jsArg(b.id)}')">Pay</button>`}
+      <span class="text-[12px] font-semibold ${lane === "overdue" ? "is-bad" : "text-slate-500"}">${paid ? `Next due ${shortDate(b.dueDate)}` : dueText(b.dueDate)}</span>
+      ${paid ? `<span class="tag tag-ok">${icon("check", "w-3 h-3")}Paid</span>` : `<button type="button" class="btn-mini" onclick="event.stopPropagation(); promptPayBill('${jsArg(b.id)}')">Pay</button>`}
     </div>
   </div>`;
 }
@@ -1188,10 +1365,11 @@ function billRow(b, i) {
   const lane = billLane(b);
   return rowHTML(
     {
-      icon: "calendar-clock",
-      tone: lane === "overdue" ? "bg-rose-100 text-rose-700" : lane === "paid" ? "bg-mint-100 text-mint-700" : "bg-sky-100 text-sky-700",
+      icon: billIcon(b.name),
+      tone: lane === "overdue" ? "tone-bad" : "tone-bill",
+      action: lane === "paid" ? null : { label: "Pay", onclick: `openPayBillForm('${jsArg(b.id)}')` },
       title: b.name,
-      sub: `${b.frequency} · ${lane === "paid" ? "Next due " + shortDate(b.dueDate) : dueText(b.dueDate)}`,
+      sub: `${lane === "paid" ? "Next due " + shortDate(b.dueDate) : dueText(b.dueDate)} · ${b.frequency}`,
       cols: [esc(walletLabel(b.paymentMethod)), esc(shortDate(b.dueDate))],
       amount: formatPHP(lane === "paid" ? b.actual || b.budgeted : b.budgeted),
       onclick: `inspectBill('${jsArg(b.id)}')`,
@@ -1231,7 +1409,7 @@ function renderTransportView() {
     rowHTML(
       {
         icon: modeIcon(t.mode),
-        tone: "bg-orange-100 text-orange-700",
+        tone: "tone-tran",
         title: t.route || t.mode,
         sub: `${t.mode} · ${walletLabel(t.method)}`,
         cols: [esc(t.mode), esc(walletLabel(t.method))],
@@ -1242,7 +1420,7 @@ function renderTransportView() {
     );
   document.getElementById("transport-view").innerHTML = list.length
     ? groupedListHTML("transport", list, { date: (t) => t.date, amount: (t) => t.amount, row, head: ["Route", "Mode", "Wallet", "Fare"] })
-    : emptyHTML({ iconName: "bus", title: "No trips", text: st.search || activeFilterCount("transport") ? "No trips match your search or filters." : `No trips logged ${scopeText("transport")}.`, action: "openTransportModal()", actionLabel: "Log trip" });
+    : emptyHTML({ iconName: "bus", title: "No trips", text: st.search || activeFilterCount("transport") ? "No trips match your search or filters." : `No trips logged ${scopeText("transport")}.`, action: "openTransportModal()", actionLabel: "Add a trip", prev: "transport" });
 }
 
 function openTransportRecord(id) {
@@ -1250,7 +1428,7 @@ function openTransportRecord(id) {
   if (!t) return;
   openRecordSheet({
     iconName: modeIcon(t.mode),
-    tone: "bg-orange-100 text-orange-700",
+    tone: "tone-tran",
     title: t.route || t.mode,
     subtitle: t.mode,
     amount: formatPHP(t.amount),
@@ -1286,7 +1464,7 @@ function renderPersonalView() {
     rowHTML(
       {
         icon: "user-round",
-        tone: "bg-pink-100 text-pink-700",
+        tone: "tone-pers",
         title: p.item,
         sub: `${p.person || "Household"}${p.quantity > 1 ? ` · ${p.quantity}×` : ""} · ${walletLabel(p.method)}`,
         cols: [esc(p.person || "Household"), esc(walletLabel(p.method))],
@@ -1297,7 +1475,7 @@ function renderPersonalView() {
     );
   document.getElementById("personal-view").innerHTML = list.length
     ? groupedListHTML("personal", list, { date: (p) => p.date, amount: (p) => p.totalAmount, row, head: ["Item", "Person", "Wallet", "Amount"] })
-    : emptyHTML({ iconName: "user-round", title: "No personal spending", text: st.search || activeFilterCount("personal") ? "Nothing matches your search or filters." : `Nothing logged ${scopeText("personal")}.`, action: "openPersonalModal()", actionLabel: "Log spending" });
+    : emptyHTML({ iconName: "user-round", title: "No personal spending", text: st.search || activeFilterCount("personal") ? "Nothing matches your search or filters." : `Nothing logged ${scopeText("personal")}.`, action: "openPersonalModal()", actionLabel: "Add spending", prev: "personal" });
 }
 
 function openPersonalRecord(id) {
@@ -1305,7 +1483,7 @@ function openPersonalRecord(id) {
   if (!p) return;
   openRecordSheet({
     iconName: "user-round",
-    tone: "bg-pink-100 text-pink-700",
+    tone: "tone-pers",
     title: p.item,
     subtitle: p.person || "Household",
     amount: formatPHP(p.totalAmount),
@@ -1382,7 +1560,7 @@ function creditCard(c, s, i) {
        <button type="button" class="pressable cc-pay ${s.owe ? "" : "is-collect"}" onclick="event.stopPropagation(); openCreditPayForm('${jsArg(c.id)}')">${s.owe ? "Pay" : "Collect"}</button>`
     : `<span class="min-w-0">
          <span class="block text-[11.5px] text-slate-500">${s.owe ? "Next payment" : "Next collection"}</span>
-         <span class="block text-[14px] font-bold text-ink tabular truncate">${formatPHP(s.nextAmount)} <span class="font-semibold ${late ? "text-rose-600" : "text-slate-500"} text-[12px]">· ${esc(dueText(s.nextDue))}</span></span>
+         <span class="block text-[14px] font-bold text-ink tabular truncate">${formatPHP(s.nextAmount)} <span class="font-semibold ${late ? "is-bad" : "text-slate-500"} text-[12px]">· ${esc(dueText(s.nextDue))}</span></span>
        </span>
        <button type="button" class="pressable cc-pay ${s.owe ? "" : "is-collect"}" onclick="event.stopPropagation(); openCreditPayForm('${jsArg(c.id)}')">${s.owe ? "Pay" : "Collect"}</button>`;
   return `<div class="credit-card ${late ? "is-late" : ""} ${s.done ? "is-done" : ""} anim-in" style="--i:${Math.min(i, 12)}" role="button" tabindex="0"
@@ -1423,7 +1601,7 @@ function renderCreditView() {
   const host = document.getElementById("credit-view");
   if (!list.length) {
     host.innerHTML = emptyHTML({
-      iconName: "landmark",
+      iconName: "credit",
       title: all.length ? "Nothing matches" : "No credit yet",
       text: all.length ? "No loans or installments match your search or filters." : "Log money you borrowed or lent, or something you're paying in installments. Each payment fills its ring until it's paid off.",
       action: "openCreditForm()",
@@ -1470,9 +1648,9 @@ function inspectCredit(id) {
   const moves = [...s.payments].reverse().map((p) => {
     const n = creditPaymentNumber(c, s, p.id);
     const label = s.inst ? (p.units === 1 ? `${s.owe ? "Payment" : "Repayment"} ${n} of ${c.count}` : p.units === 0 ? "Partial payment" : `Payments ${n - p.units + 1}–${n} of ${c.count}`) : s.owe ? "Payment" : "Repayment";
-    return { e: p, title: label, sign: s.owe ? "−" : "+", cls: s.owe ? "" : "text-mint-600" };
+    return { e: p, title: label, sign: s.owe ? "−" : "+", cls: s.owe ? "" : "is-good" };
   });
-  if (s.start) moves.push({ e: s.start, title: c.kind === "borrowed" ? "Money borrowed" : c.kind === "lent" ? "Money lent" : "Down payment", sign: c.kind === "borrowed" ? "+" : "−", cls: c.kind === "borrowed" ? "text-mint-600" : "" });
+  if (s.start) moves.push({ e: s.start, title: c.kind === "borrowed" ? "Money borrowed" : c.kind === "lent" ? "Money lent" : "Down payment", sign: c.kind === "borrowed" ? "+" : "−", cls: c.kind === "borrowed" ? "is-good" : "" });
   const movesHTML = moves.length
     ? `<div class="list mt-2">${moves
         .map((m) => `<button type="button" class="row" onclick="inspectExpense('${jsArg(m.e.id)}')">
@@ -1498,7 +1676,7 @@ function inspectCredit(id) {
     ${!s.inst && s.priorAmount > 0 ? `<p class="text-[12px] text-slate-500 mt-2">Plus ${formatPHP(s.priorAmount)} ${s.owe ? "paid" : "collected"} before you started tracking it here.</p>` : ""}`;
   openRecordSheet({
     iconName: kind.icon,
-    tone: s.overdue ? "bg-rose-100 text-rose-700" : "bg-indigo-100 text-indigo-700",
+    tone: s.overdue ? "tone-bad" : "tone-cred",
     title: creditName(c),
     subtitle: `${s.owe ? (c.kind === "financed" ? "Installment" : "I owe") : "Owed to me"} · ${c.party || ""}`,
     bodyHTML: body,
@@ -1551,7 +1729,7 @@ function renderPiggeryView() {
     rowHTML(
       {
         icon: p.category === "Feeds (Lawog)" ? "wheat" : "package",
-        tone: "bg-sun-100 text-sun-700",
+        tone: "tone-pig",
         title: p.item || p.category,
         sub: `${p.category}${p.weightKg ? ` · ${p.weightKg} kg` : ""}`,
         cols: [esc(p.category), esc(walletLabel(p.method))],
@@ -1562,7 +1740,7 @@ function renderPiggeryView() {
     );
   document.getElementById("piggery-view").innerHTML = list.length
     ? groupedListHTML("piggery", list, { date: (p) => p.date, amount: (p) => p.amount, row, head: ["Purchase", "Category", "Wallet", "Amount"] })
-    : emptyHTML({ iconName: "wheat", title: "No piggery purchases", text: st.search || activeFilterCount("piggery") ? "Nothing matches your search or filters." : `No feeds, meds or supplies logged ${scopeText("piggery")}.`, action: "openPiggeryModal()", actionLabel: "Log purchase" });
+    : emptyHTML({ iconName: "wheat", title: "No piggery purchases", text: st.search || activeFilterCount("piggery") ? "Nothing matches your search or filters." : `No feeds, meds or supplies logged ${scopeText("piggery")}.`, action: "openPiggeryModal()", actionLabel: "Add a purchase", prev: "piggery" });
 }
 
 function openPiggeryRecord(id) {
@@ -1570,7 +1748,7 @@ function openPiggeryRecord(id) {
   if (!p) return;
   openRecordSheet({
     iconName: p.category === "Feeds (Lawog)" ? "wheat" : "package",
-    tone: "bg-sun-100 text-sun-700",
+    tone: "tone-pig",
     title: p.item || p.category,
     subtitle: p.category,
     amount: formatPHP(p.amount),
@@ -1602,7 +1780,7 @@ function renderPigsSub() {
       ${
         hasRation
           ? `<div class="grid grid-cols-3 gap-2 text-center">
-              ${[["Morning", r.morningKg], ["Afternoon", r.afternoonKg], ["Snack", r.snackKg]].map(([l, v]) => `<div class="rounded-2xl bg-canvas py-3"><p class="text-[11.5px] text-slate-500">${l}</p><p class="font-display text-[18px] font-bold tabular">${Number(v || 0).toFixed(1)} kg</p></div>`).join("")}
+              ${[["Morning", r.morningKg], ["Afternoon", r.afternoonKg], ["Snack", r.snackKg]].map(([l, v]) => `<div class="rounded-2xl bg-well py-3"><p class="text-[11.5px] text-slate-500">${l}</p><p class="font-display text-[18px] font-bold tabular">${Number(v || 0).toFixed(1)} kg</p></div>`).join("")}
             </div>
             ${r.snackDesc ? `<p class="text-[12.5px] text-slate-500 mt-3">Snack: ${esc(r.snackDesc)}</p>` : ""}`
           : `<p class="text-[13px] text-slate-500">Set how much each pig gets per meal.</p>`
@@ -1666,7 +1844,7 @@ function renderFeedsSub() {
                 return `<button type="button" class="pig-card anim-in" style="--i:${i}" onclick="openFeedForm('${jsArg(f.name)}')">
                   <div class="flex items-start justify-between gap-2"><span class="text-[15px] font-semibold text-ink">${esc(f.name)}</span><span class="tag ${low ? "tag-bad" : "tag-ok"}">${f.days !== null ? `${f.days} days` : "Not in use"}</span></div>
                   <div><div class="flex items-baseline justify-between mb-1.5"><span class="font-display text-[22px] font-bold tabular">${f.left.toFixed(1)} kg</span><span class="text-[12px] text-slate-500">of ${f.bought.toFixed(0)} kg bought</span></div>
-                  <div class="stock-bar"><span style="width:${pct}%; background:${low ? "#F43F5E" : "#1DBF72"}"></span></div></div>
+                  <div class="stock-bar"><span style="width:${pct}%; background:${low ? "var(--bad)" : "var(--pri)"}"></span></div></div>
                   <div class="flex justify-between text-[12px] text-slate-500"><span>${f.pigs} pig${f.pigs === 1 ? "" : "s"} · ${f.daily.toFixed(1)} kg/day</span><span>${formatPHP(f.spend)}</span></div>
                 </button>`;
               })
@@ -1680,19 +1858,21 @@ function renderFeedsSub() {
 // Record detail sheet (shared)
 // =====================================================
 function openRecordSheet({ iconName, tone, title, subtitle, amount, fields = [], actions = [], extraHTML = "", note = "", bodyHTML = null }) {
+  const panel = document.querySelector("#record-sheet .sheet-panel");
+  panel.className = `sheet-panel rec-panel ${tone}`; // the head takes the category's tint
   document.getElementById("record-sheet-head").innerHTML = `
     <div class="flex items-start gap-3">
-      <span class="row-icon ${tone} w-12 h-12">${icon(iconName, "w-5 h-5")}</span>
+      <span class="rec-icon">${icon(iconName, "w-5 h-5")}</span>
       <div class="flex-1 min-w-0">
         <h3 id="record-sheet-title" class="sheet-title leading-tight">${esc(title)}</h3>
         ${subtitle ? `<p class="text-[13px] text-slate-500 mt-0.5">${esc(subtitle)}</p>` : ""}
       </div>
       <button onclick="closeSheets()" class="sheet-close" aria-label="Close">${icon("x", "w-4 h-4")}</button>
-    </div>`;
+    </div>
+    ${amount ? `<p class="rec-amount">${amount.replace(/\.00$/, "").replace(/(\.\d\d)$/, '<span class="cents">$1</span>')}</p>` : ""}`;
   const body = document.getElementById("record-sheet-body");
   body.innerHTML = `
-    ${bodyHTML !== null ? bodyHTML : `${amount ? `<p class="font-display text-[34px] font-bold text-ink tabular mb-4">${amount}</p>` : ""}
-    ${fields.length ? `<dl class="detail-fields">${fields.map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${esc(v)}</dd></div>`).join("")}</dl>` : ""}
+    ${bodyHTML !== null ? bodyHTML : `${fields.length ? `<dl class="detail-fields">${fields.map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${esc(v)}</dd></div>`).join("")}</dl>` : ""}
     ${extraHTML}`}
     ${note ? `<p class="text-[12.5px] text-slate-500 mt-3">${note}</p>` : ""}
     ${actions.length ? `<div class="sheet-actions ${actions.length === 3 ? "is-three" : ""} mt-5">${actions.map((a) => `<button type="button" class="${a.style}" onclick="${a.onclick}">${icon(a.iconName, "w-4 h-4")}<span>${a.label}</span></button>`).join("")}</div>` : ""}`;
@@ -1707,7 +1887,7 @@ function inspectGrocery(id) {
   const [txt] = STOCK_TEXT[groceryStock(g)];
   openRecordSheet({
     iconName: "shopping-basket",
-    tone: "bg-mint-100 text-mint-700",
+    tone: "tone-groc",
     title: g.name,
     subtitle: g.category,
     amount: formatPHP(g.estPrice || g.initialPrice),
@@ -1732,8 +1912,8 @@ function inspectBill(id) {
   const lane = billLane(b);
   const paid = lane === "paid";
   openRecordSheet({
-    iconName: "calendar-clock",
-    tone: lane === "overdue" ? "bg-rose-100 text-rose-700" : paid ? "bg-mint-100 text-mint-700" : "bg-sky-100 text-sky-700",
+    iconName: billIcon(b.name),
+    tone: lane === "overdue" ? "tone-bad" : paid ? "tone-groc" : "tone-bill",
     title: b.name,
     subtitle: `${b.frequency} bill`,
     amount: formatPHP(paid ? b.actual || b.budgeted : b.budgeted),
@@ -1771,7 +1951,7 @@ function barcodeStyle(seed) {
   const stops = widths.map((w, i) => {
     const from = (pos / total) * 100;
     pos += w;
-    return `${i % 2 ? "transparent" : "#0F241B"} ${from.toFixed(2)}% ${((pos / total) * 100).toFixed(2)}%`;
+    return `${i % 2 ? "transparent" : "#121a17"} ${from.toFixed(2)}% ${((pos / total) * 100).toFixed(2)}%`;
   });
   return `background: linear-gradient(90deg, ${stops.join(", ")})`;
 }
@@ -1832,6 +2012,10 @@ function receiptData(e) {
       totalLabel = "AMOUNT RECEIVED";
       docLabel = "AR#";
     }
+  } else if (ref === "transfer-fee") {
+    header = "TRANSFER FEE";
+    sub = "Charged for moving money";
+    lines = [{ name: cleanRefTag(e.desc).replace(/^(Transfer|Conversion) fee:\s*/i, ""), detail: "", amount: e.amount }];
   } else if (e.isInflow || ref === "money-in") {
     header = "ACKNOWLEDGMENT RECEIPT";
     sub = "Money in";
@@ -1876,7 +2060,8 @@ function receiptHTML(e) {
         <div class="rc-rule"></div>
         ${count > 1 ? `<div class="rc-row"><span>${count} ITEMS</span><span></span></div><div class="rc-row"><span>SUBTOTAL</span><span>${money2(sum)}</span></div>` : ""}
         <div class="rc-row rc-total"><span>${r.totalLabel}</span><span>₱${money2(e.amount)}</span></div>
-        <div class="rc-row"><span>${esc((r.wallet === "No wallet" ? "NOT LINKED TO A WALLET" : r.wallet).toUpperCase())}</span><span>${r.wallet === "No wallet" ? "" : money2(e.amount)}</span></div>
+        <div class="rc-row"><span>${esc((r.wallet === "No wallet" ? "NOT LINKED TO A WALLET" : r.wallet).toUpperCase())}</span><span>${r.wallet === "No wallet" ? "" : e.fxAmount ? `${e.fxCurrency} ${money2(e.fxAmount)}` : money2(e.amount)}</span></div>
+        ${e.fxAmount ? `<div class="rc-row"><span>RATE</span><span>${rateText(e.fxRate)} = 1 ${e.fxCurrency}</span></div>` : ""}
         <div class="rc-rule"></div>
         <div class="rc-barcode" style="${barcodeStyle(e.id + e.date)}" aria-hidden="true"></div>
         <p class="rc-center rc-dim mt-1">${String(e.id).padStart(12, "0")}</p>
@@ -1886,7 +2071,7 @@ function receiptHTML(e) {
     </div>`;
 }
 
-const REF_TAB = { transport: ["transport", "Transport"], personal: ["personal", "Personal"], piggery: ["piggery", "Piggery"], bill: ["bills", "Bills"], "grocery-run": ["grocery", "Groceries"], "money-in": ["cashflow", "Wallets"], credit: ["credit", "Credit"], "credit-start": ["credit", "Credit"] };
+const REF_TAB = { transport: ["transport", "Transport"], personal: ["personal", "Personal"], piggery: ["piggery", "Piggery"], bill: ["bills", "Bills"], "grocery-run": ["grocery", "Groceries"], "money-in": ["cashflow", "Wallets"], credit: ["credit", "Credit"], "credit-start": ["credit", "Credit"], "transfer-fee": ["cashflow", "Wallets"] };
 
 function inspectExpense(id) {
   const e = getUnifiedExpensesList().find((x) => String(x.id) === String(id));
@@ -1911,11 +2096,14 @@ function inspectExpense(id) {
     actions.push({ label: "Edit", iconName: "pencil", style: "btn-secondary", onclick: `closeSheets(); editGroceryRun('${jsArg(e.id)}')` });
     actions.push({ label: "Delete run", iconName: "trash-2", style: "btn-danger-soft", onclick: `confirmDelete('grocery-run', '${jsArg(e.id)}')` });
   } else if (ref === "credit" || ref === "credit-start") {
-    if (exists(appState.credits)) actions.push({ label: "Open credit", iconName: "landmark", style: "btn-secondary", onclick: `closeSheets(); inspectCredit('${jsArg(e.refId)}')` });
+    if (exists(appState.credits)) actions.push({ label: "Open credit", iconName: "credit", style: "btn-secondary", onclick: `closeSheets(); inspectCredit('${jsArg(e.refId)}')` });
     actions.push({ label: "Delete", iconName: "trash-2", style: "btn-danger-soft", onclick: `confirmDelete('${ref === "credit" ? "credit-payment" : "ledger"}', '${jsArg(e.id)}')` });
   } else if (ref === "money-in") {
     actions.push({ label: "Edit", iconName: "pencil", style: "btn-secondary", onclick: `closeSheets(); openMoneyInForm('${jsArg(e.id)}')` });
     actions.push({ label: "Delete", iconName: "trash-2", style: "btn-danger-soft", onclick: `confirmDelete('money-in', '${jsArg(e.id)}')` });
+  } else if (ref === "transfer-fee" && (appState.cashTransactions || []).some((t) => String(t.id) === String(e.refId))) {
+    actions.push({ label: "Open transfer", iconName: "arrow-left-right", style: "btn-secondary", onclick: `openCashRecord('${jsArg(e.refId)}')` });
+    actions.push({ label: "Undo transfer", iconName: "undo-2", style: "btn-danger-soft", onclick: `confirmDelete('transfer', '${jsArg(e.refId)}')` });
   } else {
     actions.push({ label: "Delete", iconName: "trash-2", style: "btn-danger-soft", onclick: `confirmDelete('ledger', '${jsArg(e.id)}')` });
   }
@@ -1925,6 +2113,7 @@ function inspectExpense(id) {
     tone: cs.tone,
     title: e.desc || cs.label,
     subtitle: `${dayLabel(e.date)}${from ? ` · from ${from[1]}` : ""}`,
+    amount: `${e.isInflow ? "+" : ""}${formatPHP(e.amount)}`,
     bodyHTML: receiptHTML(e),
     note: ref === "grocery-run" ? "Deleting the run removes its items from the ledger. Your grocery list keeps the items." : "",
     actions,
@@ -1942,12 +2131,12 @@ function inspectPigDetail(id) {
   const mealsHTML = sched.length
     ? `<p class="text-[12.5px] font-semibold text-slate-500 mt-5 mb-2">Meals</p>
        <div class="grid grid-cols-2 gap-2">${sched
-         .map((s, i) => `<div class="rounded-2xl bg-canvas px-3.5 py-2.5"><p class="text-[11.5px] text-slate-500">Meal ${i + 1} · ${esc(formatTimeAMPM(s.time))}</p><p class="font-display text-[16px] font-bold tabular">${Number(s.kg || 0).toFixed(2)} kg</p></div>`)
+         .map((s, i) => `<div class="rounded-2xl bg-well px-3.5 py-2.5"><p class="text-[11.5px] text-slate-500">Meal ${i + 1} · ${esc(formatTimeAMPM(s.time))}</p><p class="font-display text-[16px] font-bold tabular">${Number(s.kg || 0).toFixed(2)} kg</p></div>`)
          .join("")}</div>`
     : "";
   openRecordSheet({
     iconName: "piggy-bank",
-    tone: "bg-sun-100 text-sun-700",
+    tone: "tone-pig",
     title: p.name,
     subtitle: pigAge(p.dob),
     fields: [

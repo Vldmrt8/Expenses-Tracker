@@ -6,15 +6,17 @@
  * and other sites (the Gemini receipt scan) always go straight to the network,
  * as do the /api/ calls that read and save records on the PC (sync).
  */
-const CACHE = "homeops-shell-v2";
+const CACHE = "homeops-shell-v3";
 const SHELL = [
   "./",
   "index.html",
   "manifest.webmanifest",
   "assets/css/app.css",
-  "assets/vendor/lucide.min.js",
+  "assets/vendor/evil-charts.js",
+  "assets/js/icons.js",
   "assets/js/local-db.js",
   "assets/js/core.js",
+  "assets/js/charts.js",
   "assets/js/views.js",
   "assets/js/records.js",
   "assets/js/forms.js",

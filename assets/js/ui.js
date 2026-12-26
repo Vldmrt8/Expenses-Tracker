@@ -423,11 +423,11 @@ function renderLinkPanel(el) {
         </ol>
         <form onsubmit="submitLinkForm(event)" class="mt-4 grid gap-3" novalidate>
           <label class="f-field"><span class="f-lbl">PC address</span>
-            <input id="link-address" class="f-input bg-white" inputmode="url" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="192.168.1.5:5180" value="${escapeHtml(last)}" /></label>
+            <input id="link-address" class="f-input bg-box" inputmode="url" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="192.168.1.5:5180" value="${escapeHtml(last)}" /></label>
           <label class="f-field"><span class="f-lbl">Code</span>
             <input id="link-code" class="f-input hub-code-input" inputmode="numeric" autocomplete="one-time-code" maxlength="7" placeholder="000 000" /></label>
           <p id="link-error" class="form-error hidden" role="alert"></p>
-          <button id="link-submit" type="submit" class="btn-primary w-full"><i data-lucide="link" class="w-4 h-4 text-mint-400"></i><span>Connect</span></button>
+          <button id="link-submit" type="submit" class="btn-primary w-full"><i data-lucide="link" class="w-4 h-4"></i><span>Connect</span></button>
         </form>
       </div>`;
     if (typeof lucide !== "undefined") lucide.createIcons();
@@ -457,7 +457,7 @@ function renderLinkPanel(el) {
       </div>
       <div class="flex gap-2 mt-3.5">
         ${k.state === "unpaired"
-          ? `<button type="button" class="btn-primary flex-1" onclick="reconnectLink()"><i data-lucide="link" class="w-4 h-4 text-mint-400"></i><span>Connect again</span></button>`
+          ? `<button type="button" class="btn-primary flex-1" onclick="reconnectLink()"><i data-lucide="link" class="w-4 h-4"></i><span>Connect again</span></button>`
           : `<button type="button" class="btn-secondary flex-1" onclick="syncLinkNow(this)" ${k.state === "syncing" ? "disabled" : ""}><i data-lucide="refresh-cw" class="w-4 h-4"></i><span>Sync now</span></button>`}
         <button type="button" class="btn-ghost" onclick="promptUnlink()">Stop syncing</button>
       </div>

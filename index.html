@@ -8,7 +8,7 @@
     />
     <title>HomeOps</title>
     <meta name="description" content="Household expenses, groceries, bills and piggery tracker. Data stays on this device." />
-    <meta name="theme-color" content="#F1F6F2" />
+    <meta name="theme-color" content="#111816" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
@@ -21,10 +21,10 @@
     <link rel="preload" href="assets/fonts/bricolage-grotesque-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin />
     <!-- Everything below is bundled locally so the app works offline -->
     <link rel="stylesheet" href="assets/css/app.css" />
-    <script src="assets/vendor/lucide.min.js"></script>
+    <script src="assets/js/icons.js"></script>
     <script src="assets/js/local-db.js"></script>
   </head>
-  <body class="app-h overflow-hidden">
+  <body class="app-h overflow-hidden" data-tab="dashboard">
     <!-- TOAST NOTIFICATIONS (Z-[110]) -->
     <div
       id="toast-container"
@@ -32,16 +32,16 @@
       style="z-index: 1100"
     ></div>
     <!-- CONFIRM / ERROR DIALOG -->
-    <div id="confirm-modal" class="fixed inset-0 bg-forest-950/55 backdrop-blur-[2px] flex items-end md:items-center justify-center p-0 md:p-4 hidden" style="z-index: 1000">
+    <div id="confirm-modal" class="fixed inset-0 bg-forest-950/55 flex items-end md:items-center justify-center p-0 md:p-4 hidden" style="z-index: 1000">
       <div class="confirm-card" role="alertdialog" aria-labelledby="confirm-title" aria-describedby="confirm-message">
-        <div id="confirm-icon-box" class="p-3 bg-amber-100 text-amber-700 rounded-2xl shrink-0 w-fit">
+        <div id="confirm-icon-box" class="confirm-icon tone-warn">
           <i id="confirm-icon" data-lucide="alert-triangle" class="w-6 h-6"></i>
         </div>
-        <h3 id="confirm-title" class="font-display text-[20px] font-bold text-ink leading-tight mt-4">Are you sure?</h3>
-        <p id="confirm-message" class="text-[14px] text-slate-600 mt-2 leading-relaxed">This can't be undone.</p>
+        <h3 id="confirm-title" class="font-display text-[22px] font-bold leading-tight mt-4">Are you sure?</h3>
+        <p id="confirm-message" class="text-[14.5px] text-slate-500 mt-2 leading-relaxed">This can't be undone.</p>
         <div class="grid grid-cols-2 gap-2.5 mt-6 confirm-actions">
-          <button type="button" id="confirm-cancel-btn" onclick="closeConfirmModal(false)" class="btn-secondary h-12">Cancel</button>
-          <button type="button" id="confirm-action-btn" class="btn-primary h-12">Confirm</button>
+          <button type="button" id="confirm-cancel-btn" onclick="closeConfirmModal(false)" class="btn-secondary">Cancel</button>
+          <button type="button" id="confirm-action-btn" class="btn-primary">Confirm</button>
         </div>
       </div>
     </div>
@@ -63,99 +63,64 @@
     <!-- MAIN APPLICATION SHELL -->
     <div class="app-h overflow-hidden flex flex-col md:flex-row w-full">
       <!-- DESKTOP SIDEBAR -->
-      <aside class="hidden md:flex md:w-64 flex-col bg-white border-r border-forest-100 px-4 py-6 justify-between shrink-0 app-h overflow-y-auto">
-        <div>
-          <div class="flex items-center gap-3 mb-6 px-2">
-            <img src="assets/img/logo.svg" alt="" class="w-10 h-10" />
-            <div>
-              <span class="brand-word text-xl leading-none block">HomeOps</span>
-              <span class="text-[11px] text-slate-500 font-medium">Home money, sorted</span>
-            </div>
-          </div>
-          <nav class="space-y-0.5">
-            <button onclick="switchTab('dashboard')" class="nav-btn side-link is-active" data-tab="dashboard"><i data-lucide="house" class="w-[18px] h-[18px]"></i><span>Home</span></button>
-            <button onclick="switchTab('expenses')" class="nav-btn side-link" data-tab="expenses"><i data-lucide="receipt-text" class="w-[18px] h-[18px]"></i><span>Ledger</span></button>
-            <button onclick="switchTab('cashflow')" class="nav-btn side-link" data-tab="cashflow"><i data-lucide="wallet" class="w-[18px] h-[18px]"></i><span>Wallets</span></button>
-            <p class="side-heading">Trackers</p>
-            <button onclick="switchTab('grocery')" class="nav-btn side-link" data-tab="grocery"><i data-lucide="shopping-basket" class="w-[18px] h-[18px]"></i><span>Groceries</span></button>
-            <button onclick="switchTab('bills')" class="nav-btn side-link" data-tab="bills"><i data-lucide="calendar-clock" class="w-[18px] h-[18px]"></i><span>Bills</span></button>
-            <button onclick="switchTab('credit')" class="nav-btn side-link" data-tab="credit"><i data-lucide="landmark" class="w-[18px] h-[18px]"></i><span>Credit</span></button>
-            <button onclick="switchTab('transport')" class="nav-btn side-link" data-tab="transport"><i data-lucide="bus" class="w-[18px] h-[18px]"></i><span>Transport</span></button>
-            <button onclick="switchTab('personal')" class="nav-btn side-link" data-tab="personal"><i data-lucide="user-round" class="w-[18px] h-[18px]"></i><span>Personal</span></button>
-            <button onclick="switchTab('piggery')" class="nav-btn side-link" data-tab="piggery" data-module="piggery"><i data-lucide="piggy-bank" class="w-[18px] h-[18px]"></i><span>Piggery</span></button>
-            <p class="side-heading">Settings</p>
-            <button onclick="openBudgetCeilingModal()" class="side-link"><i data-lucide="gauge" class="w-[18px] h-[18px]"></i><span>Monthly budget</span></button>
-            <button onclick="openTrackersForm()" class="side-link"><i data-lucide="layout-grid" class="w-[18px] h-[18px]"></i><span>Trackers</span></button>
-            <button onclick="openDataSheet()" class="side-link"><i data-lucide="hard-drive-download" class="w-[18px] h-[18px]"></i><span>Backup &amp; data</span></button>
-          </nav>
+      <aside class="sidebar app-h">
+        <div class="flex items-center gap-2.5 mb-6 px-2">
+          <img src="assets/img/logo.svg" alt="" class="w-9 h-9" />
+          <span class="brand-word text-[21px]">HomeOps</span>
         </div>
-        <button onclick="openAddSheet()" class="btn-primary w-full mt-6"><i data-lucide="plus" class="w-4 h-4 text-mint-400"></i><span>Add record</span></button>
+        <nav class="grid gap-[3px]" aria-label="Main">
+          <button onclick="switchTab('dashboard')" class="nav-btn side-link is-active" data-tab="dashboard"><i data-lucide="house"></i><span>Home</span></button>
+          <button onclick="switchTab('expenses')" class="nav-btn side-link" data-tab="expenses"><i data-lucide="receipt-text"></i><span>Ledger</span></button>
+          <button onclick="switchTab('cashflow')" class="nav-btn side-link" data-tab="cashflow"><i data-lucide="wallet"></i><span>Wallets</span></button>
+          <p class="side-heading">Trackers</p>
+          <button onclick="switchTab('grocery')" class="nav-btn side-link" data-tab="grocery"><i data-lucide="shopping-basket"></i><span>Groceries</span></button>
+          <button onclick="switchTab('bills')" class="nav-btn side-link" data-tab="bills"><i data-lucide="calendar-clock"></i><span>Bills</span><span class="count hidden" data-badge="bills"></span></button>
+          <button onclick="switchTab('credit')" class="nav-btn side-link" data-tab="credit"><i data-lucide="credit"></i><span>Credit</span><span class="count hidden" data-badge="credit"></span></button>
+          <button onclick="switchTab('transport')" class="nav-btn side-link" data-tab="transport"><i data-lucide="bus"></i><span>Transport</span></button>
+          <button onclick="switchTab('personal')" class="nav-btn side-link" data-tab="personal"><i data-lucide="user-round"></i><span>Personal</span></button>
+          <button onclick="switchTab('piggery')" class="nav-btn side-link" data-tab="piggery" data-module="piggery"><i data-lucide="piggy-bank"></i><span>Piggery</span></button>
+          <p class="side-heading">Settings</p>
+          <button onclick="openBudgetCeilingModal()" class="side-link"><i data-lucide="gauge"></i><span>Monthly budget</span></button>
+          <button onclick="openTrackersForm()" class="side-link"><i data-lucide="layout-grid"></i><span>Trackers</span></button>
+          <button onclick="openScanSettings()" class="side-link"><i data-lucide="scan-line"></i><span>Receipt scanning</span></button>
+          <button onclick="openDataSheet()" class="side-link"><i data-lucide="hard-drive-download"></i><span>Backup and data</span></button>
+        </nav>
       </aside>
 
       <!-- MAIN BODY -->
-      <main id="app-main" class="flex-1 app-h overflow-y-auto px-4 md:px-6 lg:px-8 max-w-7xl mx-auto w-full flex flex-col">
+      <main id="app-main" class="flex-1 app-h overflow-y-auto px-4 md:px-8 min-w-0 flex flex-col">
         <header class="appbar">
-          <div class="flex items-center gap-2.5 md:hidden">
+          <div class="appbar-brand flex items-center gap-2.5 md:hidden">
             <img src="assets/img/logo.svg" alt="" class="w-9 h-9" />
-            <span class="brand-word text-[22px]">HomeOps</span>
+            <span class="brand-word text-[21px]">HomeOps</span>
+          </div>
+          <h1 id="appbar-title" class="appbar-title md:hidden"></h1>
+
+          <div id="global-search-wrap" class="search-wrap relative flex-1 max-w-[400px] hidden md:block">
+            <i data-lucide="search" class="w-5 h-5 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+            <input type="search" id="global-search-input" class="search-box" oninput="handleGlobalSearch(this.value)" autocomplete="off" enterkeyhint="search" aria-label="Search records, bills, wallets" placeholder="Search records, bills, wallets" />
+            <button type="button" onclick="closeMobileSearch()" class="md:hidden absolute right-1 top-0 w-11 h-11 flex items-center justify-center text-slate-500" aria-label="Close search"><i data-lucide="x" class="w-5 h-5"></i></button>
+            <div id="global-search-results" class="search-results hidden"></div>
           </div>
 
-          <div id="global-search-wrap" class="search-wrap relative flex-1 max-w-md hidden md:block">
-            <i data-lucide="search" class="w-4 h-4 text-slate-500 absolute left-4 top-1/2 -translate-y-1/2 pointer-events-none"></i>
-            <input
-              type="search"
-              id="global-search-input"
-              oninput="handleGlobalSearch(this.value)"
-              autocomplete="off"
-              enterkeyhint="search"
-              placeholder="Search groceries, bills, pigs, expenses…"
-              class="w-full pl-10 pr-10 h-11 bg-white border border-forest-100 rounded-full text-sm font-medium placeholder:text-slate-500 focus:ring-2 focus:ring-forest-500 focus:outline-none shadow-2xs"
-            />
-            <button type="button" onclick="closeMobileSearch()" class="md:hidden absolute right-2 top-1/2 -translate-y-1/2 w-8 h-8 rounded-full flex items-center justify-center text-slate-500" aria-label="Close search"><i data-lucide="x" class="w-4 h-4"></i></button>
-            <div
-              id="global-search-results"
-              class="typeahead-dropdown absolute top-full left-0 right-0 mt-2 bg-white rounded-2xl shadow-2xl border border-forest-100 p-2 hidden z-50 max-h-[70vh] overflow-y-auto divide-y divide-slate-100"
-            ></div>
-          </div>
-
-          <div class="flex items-center gap-2">
-            <button type="button" class="icon-btn md:hidden" onclick="openMobileSearch()" aria-label="Search"><i data-lucide="search" class="w-[18px] h-[18px]"></i></button>
-            <button type="button" onclick="openBudgetCeilingModal()" class="hidden md:flex items-center gap-2.5 h-11 pl-1.5 pr-4 bg-white border border-forest-100 rounded-full shadow-2xs hover:bg-forest-50 transition" title="Monthly budget">
-              <span class="w-8 h-8 rounded-full bg-sun-100 text-sun-700 flex items-center justify-center"><i data-lucide="gauge" class="w-4 h-4"></i></span>
-              <span class="text-left leading-tight">
-                <span class="block text-[11px] text-slate-500 font-medium">Monthly budget</span>
-                <span id="top-bar-pool" class="block text-[13px] font-bold text-ink tabular">₱0.00</span>
-              </span>
-            </button>
-            <button type="button" class="icon-btn" onclick="openDataSheet()" aria-label="Backup and data"><i data-lucide="settings-2" class="w-[18px] h-[18px]"></i></button>
+          <div class="flex items-center gap-2 md:gap-3">
+            <button type="button" class="icon-btn md:hidden" onclick="openMobileSearch()" aria-label="Search"><i data-lucide="search" class="w-5 h-5"></i></button>
+            <button type="button" class="icon-btn md:hidden" onclick="openDataSheet()" aria-label="Backup and data"><i data-lucide="hard-drive-download" class="w-5 h-5"></i></button>
+            <div class="appbar-period hidden md:block" data-period="dashboard"></div>
+            <button type="button" class="btn-primary !hidden md:!inline-flex !h-11" onclick="openAddSheet()"><i data-lucide="plus" class="w-5 h-5"></i><span>Add record</span></button>
           </div>
         </header>
         <!-- ================= HOME ================= -->
         <section id="tab-dashboard" class="tab-content">
-          <p id="home-greeting" class="text-[13px] font-semibold text-forest-600 -mb-2">Hello</p>
-          <div class="page-head">
-            <h2 class="page-title">Home</h2>
-            <div data-period="dashboard"></div>
-          </div>
-
           <div id="home-hero"></div>
-
-          <div class="md:hidden shortcuts pt-1">
-            <button class="shortcut" onclick="switchTab('grocery')"><span class="shortcut-icon bg-mint-100 text-mint-700"><i data-lucide="shopping-basket" class="w-6 h-6"></i></span><span>Groceries</span></button>
-            <button class="shortcut" onclick="switchTab('bills')"><span class="shortcut-icon bg-sky-100 text-sky-700"><i data-lucide="calendar-clock" class="w-6 h-6"></i></span><span>Bills</span></button>
-            <button class="shortcut" onclick="switchTab('credit')"><span class="shortcut-icon bg-indigo-100 text-indigo-700"><i data-lucide="landmark" class="w-6 h-6"></i></span><span>Credit</span></button>
-            <button class="shortcut" onclick="switchTab('transport')"><span class="shortcut-icon bg-orange-100 text-orange-700"><i data-lucide="bus" class="w-6 h-6"></i></span><span>Transport</span></button>
-            <button class="shortcut" onclick="switchTab('personal')"><span class="shortcut-icon bg-pink-100 text-pink-700"><i data-lucide="user-round" class="w-6 h-6"></i></span><span>Personal</span></button>
-            <button class="shortcut" onclick="switchTab('piggery')" data-module="piggery"><span class="shortcut-icon bg-sun-100 text-sun-700"><i data-lucide="piggy-bank" class="w-6 h-6"></i></span><span>Piggery</span></button>
-          </div>
-
-          <div id="home-wallets"></div>
-
-          <div class="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+          <div id="home-stats" class="hstats"></div>
+          <div class="home-grid">
             <div id="home-upcoming" class="card"></div>
+            <div id="home-pace" class="card"></div>
+            <div id="home-wallets" class="card"></div>
             <div id="home-week" class="card"></div>
             <div id="home-cats" class="card"></div>
-            <div id="home-recent" class="card md:col-span-2 xl:col-span-3"></div>
+            <div id="home-recent" class="card"></div>
           </div>
         </section>
 
@@ -178,15 +143,15 @@
           <div class="page-head">
             <div>
               <h2 class="page-title">Wallets</h2>
-              <p class="page-sub">Link a record to a wallet to track its balance.</p>
+              <p class="page-sub">What you have, and where it moved.</p>
             </div>
             <div data-period="cashflow"></div>
           </div>
           <div id="cashflow-wallets"></div>
-          <div class="grid grid-cols-3 gap-2">
-            <button onclick="openAccountModal()" class="btn-secondary px-2 text-[13px]"><i data-lucide="plus" class="w-4 h-4"></i><span>Wallet</span></button>
-            <button onclick="openCashFlowModal()" class="btn-secondary px-2 text-[13px]"><i data-lucide="arrow-down-left" class="w-4 h-4"></i><span>Money in</span></button>
-            <button onclick="openTransferSheet()" class="btn-secondary px-2 text-[13px]"><i data-lucide="arrow-left-right" class="w-4 h-4"></i><span>Transfer</span></button>
+          <div class="page-acts grid grid-cols-3 gap-2">
+            <button onclick="openCashFlowModal()" class="btn-secondary !px-2 !text-[14px]"><i data-lucide="arrow-down-left" class="w-4 h-4"></i><span>Money in</span></button>
+            <button onclick="openTransferForm()" class="btn-secondary !px-2 !text-[14px]"><i data-lucide="arrow-left-right" class="w-4 h-4"></i><span>Move money</span></button>
+            <button onclick="openAccountModal()" class="btn-secondary !px-2 !text-[14px]"><i data-lucide="plus" class="w-4 h-4"></i><span>Wallet</span></button>
           </div>
           <div id="cashflow-stats" class="stat-strip"></div>
           <div data-toolbar="cashflow"></div>
@@ -202,7 +167,7 @@
             </div>
             <div class="flex items-center gap-2">
               <div data-period="grocery"></div>
-              <button onclick="openBundleModal()" class="btn-primary hidden md:inline-flex"><i data-lucide="plus" class="w-4 h-4 text-mint-300"></i><span>Grocery run</span></button>
+              <button onclick="openBundleModal()" class="btn-secondary hidden md:inline-flex"><i data-lucide="plus" class="w-4 h-4"></i><span>Grocery run</span></button>
             </div>
           </div>
           <div id="grocery-stats" class="stat-strip"></div>
@@ -217,7 +182,7 @@
               <h2 class="page-title">Bills</h2>
               <p class="page-sub">Paid bills move to their next due date automatically.</p>
             </div>
-            <button onclick="openAddBillModal()" class="btn-primary hidden md:inline-flex"><i data-lucide="plus" class="w-4 h-4 text-mint-300"></i><span>New bill</span></button>
+            <button onclick="openAddBillModal()" class="btn-secondary hidden md:inline-flex"><i data-lucide="plus" class="w-4 h-4"></i><span>New bill</span></button>
           </div>
           <div id="bills-stats" class="stat-strip"></div>
           <div data-toolbar="bills"></div>
@@ -233,7 +198,7 @@
             </div>
             <div class="flex items-center gap-2">
               <div data-period="transport"></div>
-              <button onclick="openTransportModal()" class="btn-primary hidden md:inline-flex"><i data-lucide="plus" class="w-4 h-4 text-mint-300"></i><span>Log trip</span></button>
+              <button onclick="openTransportModal()" class="btn-secondary hidden md:inline-flex"><i data-lucide="plus" class="w-4 h-4"></i><span>Add a trip</span></button>
             </div>
           </div>
           <div id="transport-stats" class="stat-strip"></div>
@@ -250,7 +215,7 @@
             </div>
             <div class="flex items-center gap-2">
               <div data-period="personal"></div>
-              <button onclick="openPersonalModal()" class="btn-primary hidden md:inline-flex"><i data-lucide="plus" class="w-4 h-4 text-mint-300"></i><span>Log spending</span></button>
+              <button onclick="openPersonalModal()" class="btn-secondary hidden md:inline-flex"><i data-lucide="plus" class="w-4 h-4"></i><span>Add spending</span></button>
             </div>
           </div>
           <div id="personal-stats" class="stat-strip"></div>
@@ -265,7 +230,7 @@
               <h2 class="page-title">Credit</h2>
               <p class="page-sub">Loans, installments and money you lent out.</p>
             </div>
-            <button onclick="openCreditForm()" class="btn-primary hidden md:inline-flex"><i data-lucide="plus" class="w-4 h-4 text-mint-300"></i><span>New credit</span></button>
+            <button onclick="openCreditForm()" class="btn-secondary hidden md:inline-flex"><i data-lucide="plus" class="w-4 h-4"></i><span>New credit</span></button>
           </div>
           <div id="credit-stats" class="stat-strip"></div>
           <button onclick="openCreditForm()" class="btn-secondary w-full md:hidden"><i data-lucide="plus" class="w-4 h-4"></i><span>New credit</span></button>
@@ -282,7 +247,7 @@
             </div>
             <div class="flex items-center gap-2">
               <div data-period="piggery"></div>
-              <button onclick="openPiggeryModal()" class="btn-primary hidden md:inline-flex"><i data-lucide="plus" class="w-4 h-4 text-mint-300"></i><span>Purchase</span></button>
+              <button onclick="openPiggeryModal()" class="btn-secondary hidden md:inline-flex"><i data-lucide="plus" class="w-4 h-4"></i><span>Purchase</span></button>
             </div>
           </div>
           <div class="seg seg-wide md:w-auto md:inline-flex" role="tablist">
@@ -305,7 +270,7 @@
       <div class="dock-row">
         <button onclick="switchTab('dashboard')" class="mobile-nav-btn dock-btn is-active" data-tab="dashboard"><i data-lucide="house"></i><span>Home</span></button>
         <button onclick="switchTab('expenses')" class="mobile-nav-btn dock-btn" data-tab="expenses"><i data-lucide="receipt-text"></i><span>Ledger</span></button>
-        <div class="flex items-start justify-center h-full"><button onclick="openAddSheet()" class="dock-fab" aria-label="Add record"><i data-lucide="plus"></i></button></div>
+        <div class="flex justify-center"><button onclick="openAddSheet()" class="dock-fab" aria-label="Add record"><i data-lucide="plus"></i></button></div>
         <button onclick="switchTab('cashflow')" class="mobile-nav-btn dock-btn" data-tab="cashflow"><i data-lucide="wallet"></i><span>Wallets</span></button>
         <button onclick="openMoreSheet()" id="dock-more-btn" class="dock-btn" data-more-tabs="grocery,bills,credit,transport,personal,piggery"><i data-lucide="layout-grid"></i><span>More</span></button>
       </div>
@@ -317,22 +282,25 @@
       <div class="sheet-panel">
         <div class="sheet-handle" data-drag-handle aria-hidden="true"><span class="sheet-grip"></span></div>
         <div class="sheet-head" data-drag-handle><div class="flex items-center justify-between">
-          <h3 id="add-sheet-title" class="sheet-title">What are you logging?</h3>
-          <button onclick="closeSheets()" class="w-9 h-9 rounded-full bg-canvas flex items-center justify-center text-slate-500" aria-label="Close"><i data-lucide="x" class="w-4 h-4"></i></button>
+          <h3 id="add-sheet-title" class="sheet-title">What happened?</h3>
+          <button onclick="closeSheets()" class="sheet-close" aria-label="Close"><i data-lucide="x" class="w-4 h-4"></i></button>
         </div></div>
         <div class="sheet-body">
-        <button class="scan-tile mb-2.5" onclick="sheetAction('startReceiptScan')"><span class="tile-icon bg-white/15 text-mint-300"><i data-lucide="scan-line" class="w-5 h-5"></i></span><span class="tile-label text-white">Scan a receipt<span class="tile-sub text-mint-100">Take a photo, check the draft, save</span></span><i data-lucide="camera" class="w-5 h-5 ml-auto text-mint-300"></i></button>
-        <div class="grid grid-cols-2 gap-2.5">
-          <button class="tile" onclick="sheetAction('openGroceryRunForm')"><span class="tile-icon bg-emerald-100 text-emerald-700"><i data-lucide="shopping-basket" class="w-5 h-5"></i></span><span class="tile-label">Grocery run<span class="tile-sub">Several items, one receipt</span></span></button>
-          <button class="tile" onclick="sheetAction('openBillForm')"><span class="tile-icon bg-sky-100 text-sky-700"><i data-lucide="calendar-clock" class="w-5 h-5"></i></span><span class="tile-label">Bill<span class="tile-sub">Power, water, internet</span></span></button>
-          <button class="tile" onclick="sheetAction('openTransportForm')"><span class="tile-icon bg-orange-100 text-orange-700"><i data-lucide="bus" class="w-5 h-5"></i></span><span class="tile-label">Transport<span class="tile-sub">Fare, fuel, parking</span></span></button>
-          <button class="tile" onclick="sheetAction('openPersonalForm')"><span class="tile-icon bg-pink-100 text-pink-700"><i data-lucide="user-round" class="w-5 h-5"></i></span><span class="tile-label">Personal<span class="tile-sub">For one family member</span></span></button>
-          <button class="tile" onclick="sheetAction('openCreditModal')"><span class="tile-icon bg-indigo-100 text-indigo-700"><i data-lucide="landmark" class="w-5 h-5"></i></span><span class="tile-label">Credit<span class="tile-sub">Loan, lending, installment</span></span></button>
-          <button class="tile" onclick="sheetAction('openMoneyInForm')"><span class="tile-icon bg-forest-100 text-forest-700"><i data-lucide="arrow-down-to-line" class="w-5 h-5"></i></span><span class="tile-label">Money in<span class="tile-sub">Salary, sales, deposits</span></span></button>
-          <button class="tile col-span-2 flex-row items-center" onclick="sheetAction('openPiggeryForm')" data-module="piggery"><span class="tile-icon bg-sun-100 text-sun-700"><i data-lucide="wheat" class="w-5 h-5"></i></span><span class="tile-label">Piggery purchase<span class="tile-sub">Feeds, meds, supplies</span></span></button>
-        </div>
-        <button class="list-row mt-2" onclick="sheetAction('openPigForm')" data-module="piggery"><span class="row-icon"><i data-lucide="piggy-bank" class="w-[18px] h-[18px]"></i></span><span class="flex-1">New pig profile</span><i data-lucide="chevron-right" class="w-4 h-4 text-slate-300"></i></button>
-        <button class="list-row" onclick="sheetAction('openWalletForm')"><span class="row-icon"><i data-lucide="landmark" class="w-[18px] h-[18px]"></i></span><span class="flex-1">New wallet or bank account</span><i data-lucide="chevron-right" class="w-4 h-4 text-slate-300"></i></button>
+          <div class="grid grid-cols-2 gap-2.5">
+            <button class="add-tile tone-groc" onclick="sheetAction('openGroceryRunForm')"><i data-lucide="shopping-basket"></i><span>Grocery run</span></button>
+            <button class="add-tile tone-bill" onclick="sheetAction('openBillForm')"><i data-lucide="calendar-clock"></i><span>Bill</span></button>
+            <button class="add-tile tone-tran" onclick="sheetAction('openTransportForm')"><i data-lucide="bus"></i><span>Transport</span></button>
+            <button class="add-tile tone-pers" onclick="sheetAction('openPersonalForm')"><i data-lucide="user-round"></i><span>Personal</span></button>
+          </div>
+          <button class="scan-inline mt-2.5" onclick="sheetAction('startReceiptScan')"><i data-lucide="scan-line" class="w-5 h-5"></i><span>Scan a receipt</span></button>
+          <div class="mt-2">
+            <button class="list-row" onclick="sheetAction('openMoneyInForm')"><span class="row-icon tone-pri"><i data-lucide="arrow-down-left"></i></span><span class="flex-1 min-w-0">Money in<small>Salary, sales, remittances</small></span><i data-lucide="chevron-right" class="w-4 h-4"></i></button>
+            <button class="list-row" onclick="sheetAction('openTransferForm')"><span class="row-icon tone-bill"><i data-lucide="arrow-left-right"></i></span><span class="flex-1 min-w-0">Move money<small>Between wallets, with or without a fee</small></span><i data-lucide="chevron-right" class="w-4 h-4"></i></button>
+            <button class="list-row" onclick="sheetAction('openCreditModal')"><span class="row-icon tone-cred"><i data-lucide="credit"></i></span><span class="flex-1 min-w-0">Credit<small>Borrowed, lent or on installment</small></span><i data-lucide="chevron-right" class="w-4 h-4"></i></button>
+            <button class="list-row" onclick="sheetAction('openPiggeryForm')" data-module="piggery"><span class="row-icon tone-pig"><i data-lucide="wheat"></i></span><span class="flex-1 min-w-0">Piggery<small>Feeds, medicine, supplies</small></span><i data-lucide="chevron-right" class="w-4 h-4"></i></button>
+            <button class="list-row" onclick="sheetAction('openPigForm')" data-module="piggery"><span class="row-icon tone-pig"><i data-lucide="piggy-bank"></i></span><span class="flex-1 min-w-0">New pig<small>Name, age and feeding times</small></span><i data-lucide="chevron-right" class="w-4 h-4"></i></button>
+            <button class="list-row" onclick="sheetAction('openWalletForm')"><span class="row-icon tone-pri"><i data-lucide="wallet"></i></span><span class="flex-1 min-w-0">New wallet<small>Cash, bank, e-wallet or Wise</small></span><i data-lucide="chevron-right" class="w-4 h-4"></i></button>
+          </div>
         </div>
       </div>
     </div>
@@ -344,26 +312,23 @@
         <div class="sheet-handle" data-drag-handle aria-hidden="true"><span class="sheet-grip"></span></div>
         <div class="sheet-head" data-drag-handle><div class="flex items-center justify-between">
           <h3 id="more-sheet-title" class="sheet-title">Trackers</h3>
-          <button onclick="closeSheets()" class="w-9 h-9 rounded-full bg-canvas flex items-center justify-center text-slate-500" aria-label="Close"><i data-lucide="x" class="w-4 h-4"></i></button>
+          <button onclick="closeSheets()" class="sheet-close" aria-label="Close"><i data-lucide="x" class="w-4 h-4"></i></button>
         </div></div>
         <div class="sheet-body">
-        <div class="grid grid-cols-2 gap-2.5">
-          <button class="tile" onclick="sheetTab('grocery')"><span class="tile-icon bg-emerald-100 text-emerald-700"><i data-lucide="shopping-basket" class="w-5 h-5"></i></span><span class="tile-label">Groceries<span class="tile-sub">Restocks and prices</span></span></button>
-          <button class="tile" onclick="sheetTab('bills')"><span class="tile-icon bg-sky-100 text-sky-700"><i data-lucide="calendar-clock" class="w-5 h-5"></i></span><span class="tile-label">Bills<span class="tile-sub">Due dates and payments</span></span></button>
-          <button class="tile" onclick="sheetTab('transport')"><span class="tile-icon bg-orange-100 text-orange-700"><i data-lucide="bus" class="w-5 h-5"></i></span><span class="tile-label">Transport<span class="tile-sub">Trips and fares</span></span></button>
-          <button class="tile" onclick="sheetTab('personal')"><span class="tile-icon bg-pink-100 text-pink-700"><i data-lucide="user-round" class="w-5 h-5"></i></span><span class="tile-label">Personal<span class="tile-sub">Per-person spending</span></span></button>
-          <button class="tile" onclick="sheetTab('credit')" data-span-solo><span class="tile-icon bg-indigo-100 text-indigo-700"><i data-lucide="landmark" class="w-5 h-5"></i></span><span class="tile-label">Credit<span class="tile-sub">Loans and installments</span></span></button>
-          <button class="tile" onclick="sheetTab('piggery')" data-module="piggery"><span class="tile-icon bg-sun-100 text-sun-700"><i data-lucide="piggy-bank" class="w-5 h-5"></i></span><span class="tile-label">Piggery<span class="tile-sub">Pigs, feeding schedule, feed stock</span></span></button>
-        </div>
-        <h4 class="mt-6 mb-1 text-[12px] font-semibold text-slate-500">Settings</h4>
-        <button class="list-row" onclick="closeSheets(); openBudgetCeilingModal()"><span class="row-icon"><i data-lucide="gauge" class="w-[18px] h-[18px]"></i></span><span class="flex-1">Monthly budget</span><span id="more-pool-value" class="text-[13px] text-slate-500 tabular"></span><i data-lucide="chevron-right" class="w-4 h-4 text-slate-300"></i></button>
-        <button class="list-row" onclick="closeSheets(); openTrackersForm()"><span class="row-icon"><i data-lucide="layout-grid" class="w-[18px] h-[18px]"></i></span><span class="flex-1">Trackers</span><span id="more-trackers-value" class="text-[13px] text-slate-500"></span><i data-lucide="chevron-right" class="w-4 h-4 text-slate-300"></i></button>
-        <button class="list-row" onclick="closeSheets(); openScanSettings()"><span class="row-icon"><i data-lucide="scan-line" class="w-[18px] h-[18px]"></i></span><span class="flex-1">Receipt scanning</span><i data-lucide="chevron-right" class="w-4 h-4 text-slate-300"></i></button>
-        <button class="list-row" onclick="closeSheets(); openDataSheet()"><span class="row-icon"><i data-lucide="hard-drive-download" class="w-[18px] h-[18px]"></i></span><span class="flex-1">Backup &amp; data</span><i data-lucide="chevron-right" class="w-4 h-4 text-slate-300"></i></button>
+          <button class="list-row" onclick="sheetTab('grocery')"><span class="row-icon tone-groc"><i data-lucide="shopping-basket"></i></span><span class="flex-1 min-w-0">Groceries<small>Restocks and prices</small></span><i data-lucide="chevron-right" class="w-4 h-4"></i></button>
+          <button class="list-row" onclick="sheetTab('bills')"><span class="row-icon tone-bill"><i data-lucide="calendar-clock"></i></span><span class="flex-1 min-w-0">Bills<small>Due dates and payments</small></span><span class="count hidden" data-badge="bills"></span><i data-lucide="chevron-right" class="w-4 h-4"></i></button>
+          <button class="list-row" onclick="sheetTab('credit')"><span class="row-icon tone-cred"><i data-lucide="credit"></i></span><span class="flex-1 min-w-0">Credit<small>Loans and installments</small></span><span class="count hidden" data-badge="credit"></span><i data-lucide="chevron-right" class="w-4 h-4"></i></button>
+          <button class="list-row" onclick="sheetTab('transport')"><span class="row-icon tone-tran"><i data-lucide="bus"></i></span><span class="flex-1 min-w-0">Transport<small>Trips, fares and fuel</small></span><i data-lucide="chevron-right" class="w-4 h-4"></i></button>
+          <button class="list-row" onclick="sheetTab('personal')"><span class="row-icon tone-pers"><i data-lucide="user-round"></i></span><span class="flex-1 min-w-0">Personal<small>Spending per person</small></span><i data-lucide="chevron-right" class="w-4 h-4"></i></button>
+          <button class="list-row" onclick="sheetTab('piggery')" data-module="piggery"><span class="row-icon tone-pig"><i data-lucide="piggy-bank"></i></span><span class="flex-1 min-w-0">Piggery<small>Pigs, rations and feed stock</small></span><i data-lucide="chevron-right" class="w-4 h-4"></i></button>
+          <h4 class="sheet-sub">Settings</h4>
+          <button class="list-row" onclick="closeSheets(); openBudgetCeilingModal()"><span class="row-icon tone-fee"><i data-lucide="gauge"></i></span><span class="flex-1 min-w-0">Monthly budget<small><span id="more-pool-value" class="tabular"></span></small></span><i data-lucide="chevron-right" class="w-4 h-4"></i></button>
+          <button class="list-row" onclick="closeSheets(); openTrackersForm()"><span class="row-icon tone-fee"><i data-lucide="layout-grid"></i></span><span class="flex-1 min-w-0">Trackers<small><span id="more-trackers-value"></span></small></span><i data-lucide="chevron-right" class="w-4 h-4"></i></button>
+          <button class="list-row" onclick="closeSheets(); openScanSettings()"><span class="row-icon tone-fee"><i data-lucide="scan-line"></i></span><span class="flex-1 min-w-0">Receipt scanning<small>Read items from a photo</small></span><i data-lucide="chevron-right" class="w-4 h-4"></i></button>
+          <button class="list-row" onclick="closeSheets(); openDataSheet()"><span class="row-icon tone-fee"><i data-lucide="hard-drive-download"></i></span><span class="flex-1 min-w-0">Backup and data<small>Sync, download, restore</small></span><i data-lucide="chevron-right" class="w-4 h-4"></i></button>
         </div>
       </div>
     </div>
-
 
     <!-- FILTER SHEET (content built per screen) -->
     <div id="filter-sheet" class="sheet" role="dialog" aria-modal="true" aria-labelledby="filter-sheet-title">
@@ -409,33 +374,33 @@
       <div class="sheet-panel">
         <div class="sheet-handle" data-drag-handle aria-hidden="true"><span class="sheet-grip"></span></div>
         <div class="sheet-head" data-drag-handle><div class="flex items-center justify-between">
-          <h3 id="data-sheet-title" class="sheet-title">Backup &amp; data</h3>
-          <button onclick="closeSheets()" class="w-9 h-9 rounded-full bg-canvas flex items-center justify-center text-slate-500" aria-label="Close"><i data-lucide="x" class="w-4 h-4"></i></button>
+          <h3 id="data-sheet-title" class="sheet-title">Backup and data</h3>
+          <button onclick="closeSheets()" class="sheet-close" aria-label="Close"><i data-lucide="x" class="w-4 h-4"></i></button>
         </div></div>
         <div class="sheet-body">
         <p id="data-intro" class="text-[13px] text-slate-500 leading-relaxed mb-4">Everything is saved on this device only. Download a backup now and then so you can restore it if you clear the app or change phones.</p>
 
         <div id="hub-panel" class="hidden mb-4"></div>
 
-        <div class="rounded-2xl bg-canvas p-4 mb-4">
+        <div class="rounded-2xl bg-well p-4 mb-4">
           <div class="flex items-center gap-3">
-            <span class="w-10 h-10 rounded-xl bg-white text-forest-700 flex items-center justify-center"><i id="data-where-icon" data-lucide="smartphone" class="w-5 h-5"></i></span>
+            <span class="w-10 h-10 rounded-xl bg-box text-forest-700 flex items-center justify-center"><i id="data-where-icon" data-lucide="smartphone" class="w-5 h-5"></i></span>
             <div class="flex-1 min-w-0">
               <p id="data-where" class="text-[13px] font-bold text-ink">Stored on this device</p>
-              <p id="data-summary" class="text-[12px] text-slate-500 truncate">—</p>
+              <p id="data-summary" class="text-[13px] text-slate-500 truncate">—</p>
             </div>
           </div>
-          <p id="data-last-backup" class="text-[12px] text-slate-500 mt-3">No backup downloaded yet.</p>
+          <p id="data-last-backup" class="text-[13px] text-slate-500 mt-3">No backup downloaded yet.</p>
         </div>
 
         <div class="grid gap-2.5">
-          <button onclick="downloadBackup()" class="btn-primary w-full"><i data-lucide="download" class="w-4 h-4 text-mint-400"></i><span>Download backup</span></button>
+          <button onclick="downloadBackup()" class="btn-primary w-full"><i data-lucide="download" class="w-4 h-4"></i><span>Download backup</span></button>
           <button onclick="document.getElementById('restore-file-input').click()" class="btn-secondary w-full"><i data-lucide="upload" class="w-4 h-4"></i><span>Restore from backup</span></button>
           <input type="file" id="restore-file-input" accept="application/json,.json" class="hidden" onchange="handleRestoreFile(this)" />
         </div>
-        <p id="data-restore-note" class="text-[12px] text-slate-500 mt-3 leading-relaxed">Restoring replaces what's on this device with the backup. Backups from the old online version (made with <span class="font-semibold">tools/cloud-export.html</span>) work too.</p>
+        <p id="data-restore-note" class="text-[13px] text-slate-500 mt-3 leading-relaxed">Restoring replaces what's on this device with the backup. Backups from the old online version (made with <span class="font-semibold">tools/cloud-export.html</span>) work too.</p>
 
-        <div class="border-t border-slate-100 mt-5 pt-4">
+        <div class="border-t border-slate-200 mt-5 pt-4">
           <button onclick="promptEraseAllData()" class="btn-danger-soft w-full"><i data-lucide="trash-2" class="w-4 h-4"></i><span id="data-erase-label">Erase all data on this device</span></button>
         </div>
         </div>
@@ -450,7 +415,7 @@
           <h2 id="hub-gate-title" class="hub-gate-title">Connect to HomeOps on your PC</h2>
           <p class="text-[14px] text-slate-500 leading-relaxed mt-2">Your records are kept on your PC, so this phone and the PC always show the same thing.</p>
           <ol class="hub-steps mt-4">
-            <li>On the PC, open <b>HomeOps</b> and tap <b>Backup &amp; data</b>.</li>
+            <li>On the PC, open <b>HomeOps</b> and tap <b>Backup and data</b>.</li>
             <li>Type the 6-digit code shown under <b>Use HomeOps on your phone</b>.</li>
           </ol>
           <form onsubmit="submitHubCode(event)" class="mt-5" novalidate>
@@ -458,7 +423,7 @@
               <input id="hub-code" class="f-input hub-code-input" inputmode="numeric" autocomplete="one-time-code" maxlength="7" placeholder="000 000" aria-describedby="hub-code-error" />
             </label>
             <p id="hub-code-error" class="form-error hidden mt-3" role="alert"></p>
-            <button id="hub-code-submit" type="submit" class="btn-primary w-full mt-4"><i data-lucide="link" class="w-4 h-4 text-mint-400"></i><span>Connect</span></button>
+            <button id="hub-code-submit" type="submit" class="btn-primary w-full mt-4"><i data-lucide="link" class="w-4 h-4"></i><span>Connect</span></button>
           </form>
         </div>
         <div id="hub-gate-down" class="hidden">
@@ -471,6 +436,7 @@
     </div>
 
     <script src="assets/js/core.js"></script>
+    <script src="assets/js/charts.js"></script>
     <script src="assets/js/views.js"></script>
     <script src="assets/js/records.js"></script>
     <input type="file" id="receipt-photo-input" accept="image/*" class="hidden" onchange="handleReceiptPhoto(this)" />

@@ -6,6 +6,7 @@
   "scripts": {
     "build:css": "tailwindcss -c tailwind.config.js -i src/app.css -o assets/css/app.css --minify",
     "watch:css": "tailwindcss -c tailwind.config.js -i src/app.css -o assets/css/app.css --watch",
+    "icons": "node scripts/export-icons.js",
     "serve": "node scripts/serve.js",
     "dev": "npm run build:css && node scripts/serve.js --watch-css",
     "desktop": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-desktop-app.ps1"

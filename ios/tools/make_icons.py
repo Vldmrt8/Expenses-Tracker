@@ -13,25 +13,20 @@ IOS = Path(__file__).resolve().parent.parent
 ASSETS = IOS / "HomeOps" / "Assets.xcassets"
 SS = 4  # draw 4x larger, then shrink, for smooth edges
 
-TOP = (0x1A, 0x77, 0x4F)  # gradient from logo.svg
-BOTTOM = (0x11, 0x3E, 0x2D)
-MINT = (0x6B, 0xE5, 0xAE)
+GREEN = (0x13, 0x73, 0x4A)  # colours from logo.svg
+MINT = (0x4B, 0xE0, 0xA0)
 WHITE = (255, 255, 255)
 
 
 def draw_logo(size, rounded):
     s = size * SS
     k = s / 512  # logo.svg is drawn on a 512 grid
-    gradient = Image.new("RGB", (1, 256))
-    for y in range(256):
-        t = y / 255
-        gradient.putpixel((0, y), tuple(round(a + (b - a) * t) for a, b in zip(TOP, BOTTOM)))
-    img = gradient.resize((s, s), Image.BILINEAR).convert("RGBA")
+    img = Image.new("RGBA", (s, s), GREEN + (255,))
     d = ImageDraw.Draw(img)
 
-    # Roof: M120 250 L256 132 L392 250, stroke 44, round caps and joins
-    pts = [(120 * k, 250 * k), (256 * k, 132 * k), (392 * k, 250 * k)]
-    r = 22 * k  # half the stroke width
+    # Roof: M112 262 256 132 400 262, stroke 54, round caps and joins
+    pts = [(112 * k, 262 * k), (256 * k, 132 * k), (400 * k, 262 * k)]
+    r = 27 * k  # half the stroke width
     for (x1, y1), (x2, y2) in zip(pts, pts[1:]):
         length = ((x2 - x1) ** 2 + (y2 - y1) ** 2) ** 0.5
         nx, ny = -(y2 - y1) / length * r, (x2 - x1) / length * r
@@ -39,11 +34,9 @@ def draw_logo(size, rounded):
     for x, y in pts:  # round caps and the round join
         d.ellipse((x - r, y - r, x + r, y + r), fill=MINT)
 
-    # Two lines of the "list": rects at y 282 and 346, height 36, rx 18
-    d.rounded_rectangle((164 * k, 282 * k, 348 * k, 318 * k), radius=18 * k, fill=WHITE)
-    faded = Image.new("RGBA", img.size, (0, 0, 0, 0))
-    ImageDraw.Draw(faded).rounded_rectangle((164 * k, 346 * k, 284 * k, 382 * k), radius=18 * k, fill=WHITE + (179,))
-    img = Image.alpha_composite(img, faded)
+    # Two ledger entries: M176 318H336 and M176 396H262, stroke 46, round caps
+    d.rounded_rectangle((153 * k, 295 * k, 359 * k, 341 * k), radius=23 * k, fill=WHITE)
+    d.rounded_rectangle((153 * k, 373 * k, 285 * k, 419 * k), radius=23 * k, fill=WHITE)
 
     if rounded:  # rx 120 on the 512 grid
         mask = Image.new("L", (s, s), 0)

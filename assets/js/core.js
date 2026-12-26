@@ -27,7 +27,9 @@ const defaultInitialState = {
   },
   credits: [],
   // Optional trackers the household can switch off (Settings → Trackers)
-  trackers: { piggery: true }
+  trackers: { piggery: true },
+  // Pesos for one unit of another currency, typed by the owner: { USD: { rate, date } }
+  fxRates: {}
 };
 
 function trackerOn(name) {
@@ -114,6 +116,52 @@ function cleanRefTag(str) {
 
 function formatPHP(val) {
   return "₱" + Number(val || 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+
+// ---------- currencies ----------
+// Everything in the ledger, budget and totals is in pesos. A wallet can hold
+// another currency: its balance and its wallet movements stay in that currency,
+// and each record keeps the rate it was saved with, so changing today's rate
+// never rewrites the past.
+const CURRENCIES = {
+  PHP: { sign: "₱", name: "Philippine peso", plural: "pesos", icon: "peso" },
+  USD: { sign: "$", name: "US dollar", plural: "dollars", icon: "dollar" },
+};
+const round2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
+
+function currencyOf(acc) {
+  return acc && CURRENCIES[acc.currency] ? acc.currency : "PHP";
+}
+function formatMoney(val, currency = "PHP") {
+  const n = Number(val || 0);
+  return (n < 0 ? "−" : "") + (CURRENCIES[currency] || CURRENCIES.PHP).sign + Math.abs(n).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+/** Pesos for one unit of a currency, as last typed by the owner. 0 when never set. */
+function rateFor(currency) {
+  if (!currency || currency === "PHP") return 1;
+  return Number((appState.fxRates || {})[currency]?.rate || 0);
+}
+function rateText(rate) {
+  return "₱" + Number(rate || 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 4 });
+}
+function toPHP(amount, currency, rate = rateFor(currency)) {
+  return currency === "PHP" || !currency ? Number(amount || 0) : round2(Number(amount || 0) * rate);
+}
+/** A peso amount in the wallet's own currency (what leaves or enters the wallet). */
+function inWalletCurrency(acc, php, rate) {
+  const cur = currencyOf(acc);
+  if (cur === "PHP") return Number(php || 0);
+  const r = rate || rateFor(cur);
+  return r > 0 ? round2(Number(php || 0) / r) : 0;
+}
+/** A wallet's balance in pesos at today's rate. */
+function walletInPHP(acc) {
+  return toPHP(acc.balance, currencyOf(acc));
+}
+async function saveRate(currency, rate) {
+  const value = { ...(appState.fxRates || {}), [currency]: { rate, date: getTodayString() } };
+  await localDb.from("system_settings").upsert({ user_id: currentUser.id, key: "fx_rates", value }, { onConflict: "user_id,key" });
+  appState.fxRates = value;
 }
 
 // Relative date formatter for Groceries
@@ -239,7 +287,7 @@ function openConfirmModal({ title, message, color = "forest", onConfirm, confirm
   document.getElementById("confirm-message").innerText = message;
   const tone = color === "rose" ? "rose" : color === "amber" ? "amber" : "forest";
   const iconBox = document.getElementById("confirm-icon-box");
-  if (iconBox) iconBox.className = `inline-flex p-3 bg-${tone}-100 text-${tone}-900 rounded-2xl shrink-0`;
+  if (iconBox) iconBox.className = `confirm-icon ${tone === "rose" ? "tone-bad" : tone === "amber" ? "tone-warn" : "tone-pri"}`;
   const iconEl = document.getElementById("confirm-icon");
   if (iconEl) {
     const svg = iconBox.querySelector("svg, i");
@@ -252,7 +300,7 @@ function openConfirmModal({ title, message, color = "forest", onConfirm, confirm
   const okBtn = document.getElementById("confirm-action-btn");
   if (okBtn) {
     okBtn.textContent = confirmText;
-    okBtn.className = `btn-primary h-12 ${tone === "rose" ? "!bg-rose-600 hover:!bg-rose-700" : ""}`;
+    okBtn.className = `btn-primary ${tone === "rose" ? "is-danger" : ""}`;
   }
   const cancelBtn = document.getElementById("confirm-cancel-btn");
   if (cancelBtn) {
@@ -292,15 +340,21 @@ function findWallet(method) {
  * Returns true when no wallet is linked or the balance is enough;
  * otherwise shows an error prompt and returns false so the save stops.
  */
-function ensureWalletFunds(method, amount, what = "this", credit = 0) {
+function ensureWalletFunds(method, amount, what = "this", credit = 0, { rate, native = false } = {}) {
   const acc = findWallet(method);
   if (!acc) return true;
-  const need = Number(amount || 0);
+  const cur = currencyOf(acc);
+  if (cur !== "PHP" && !(rate || rateFor(cur))) {
+    showErrorPrompt("Set the dollar rate first", `${acc.name} holds ${CURRENCIES[cur].plural}. Open Wallets and type today's rate, then try again.`);
+    return false;
+  }
+  // `amount` is in pesos unless native says it's already in the wallet's currency
+  const need = native ? Number(amount || 0) : inWalletCurrency(acc, amount, rate);
   const have = Number(acc.balance || 0) + Number(credit || 0);
   if (need <= have + 0.0001) return true;
   showErrorPrompt(
     `Not enough in ${acc.name}`,
-    `${acc.name} has ${formatPHP(have)}, but ${what} costs ${formatPHP(need)} (short by ${formatPHP(need - have)}).\n\nPick another wallet, choose "No wallet", or add money to ${acc.name} first.`
+    `${acc.name} has ${formatMoney(have, cur)}, but ${what} needs ${formatMoney(need, cur)} (short by ${formatMoney(need - have, cur)}).\n\n${native ? "Move a smaller amount" : 'Pick another wallet, choose "No wallet"'}, or add money to ${acc.name} first.`
   );
   return false;
 }
@@ -319,14 +373,14 @@ function showToast(message, type = "success", { actionLabel, onAction } = {}) {
   // One action toast at a time (e.g. a newer Undo replaces an older one)
   if (actionLabel) container.querySelectorAll("[data-has-action]").forEach((t) => t.remove());
   const toast = document.createElement("div");
-  const tone = type === "success" ? "bg-forest-900" : type === "warning" ? "bg-ink" : "bg-rose-600";
+  const tone = type === "danger" ? "is-bad-toast" : "";
   toast.className = `toast ${tone} text-white pointer-events-auto`;
   if (actionLabel) toast.dataset.hasAction = "1";
   const iconName = type === "success" ? "check-circle" : type === "warning" ? "info" : "x-circle";
   toast.innerHTML = `
     <div class="flex items-center gap-2.5 min-w-0">
-      <i data-lucide="${iconName}" class="w-4 h-4 text-mint-300 shrink-0"></i>
-      <span class="text-[13px] font-semibold leading-snug"></span>
+      <i data-lucide="${iconName}" class="w-5 h-5 shrink-0"></i>
+      <span class="text-[14px] font-semibold leading-snug"></span>
     </div>
     <div class="flex items-center gap-1 shrink-0">
       ${actionLabel ? `<button type="button" class="toast-action">${actionLabel}</button>` : ""}
@@ -421,7 +475,7 @@ async function reloadState() {
       localDb.from("piggery_expenses").select("*").or(`user_id.eq.${uid},user_id.is.null`).order("date", { ascending: false }),
       localDb.from("pigs").select("*").or(`user_id.eq.${uid},user_id.is.null`).order("id", { ascending: true }),
       localDb.from("feed_consumption_logs").select("*").or(`user_id.eq.${uid},user_id.is.null`).order("date", { ascending: false }),
-      localDb.from("system_settings").select("*").or(`user_id.eq.${uid},user_id.is.null`).in("key", ["monthly_expense_pool", "piggery_ration", "trackers"]),
+      localDb.from("system_settings").select("*").or(`user_id.eq.${uid},user_id.is.null`).in("key", ["monthly_expense_pool", "piggery_ration", "trackers", "fx_rates"]),
       // A PC hub that hasn't been restarted since the update doesn't know this table yet
       Promise.resolve(localDb.from("credits").select("*").or(`user_id.eq.${uid},user_id.is.null`).order("id", { ascending: true })).catch((err) => {
         console.warn("Credit records unavailable:", err && err.message);
@@ -486,6 +540,8 @@ async function reloadState() {
           id: e.id, date: e.date, time: e.time, category: e.category, desc: e.description,
           method: e.payment_method, amount: Number(e.amount || 0), items: combined,
           refType: e.ref_type || null, refId: e.ref_id ?? null,
+          // Paid from or into a wallet in another currency: what moved there, and at what rate
+          fxAmount: e.fx_amount ? Number(e.fx_amount) : null, fxCurrency: e.fx_currency || null, fxRate: e.fx_rate ? Number(e.fx_rate) : null,
           // Credit payments: how many installments this payment covers
           units: e.units === undefined || e.units === null ? 1 : Number(e.units)
         };
@@ -508,14 +564,20 @@ async function reloadState() {
 
     if (accountsRes.data) {
       appState.accounts = accountsRes.data.map(a => ({
-        id: a.id, name: a.name, type: a.type, balance: Number(a.balance || 0)
+        id: a.id, name: a.name, type: a.type, balance: Number(a.balance || 0),
+        currency: CURRENCIES[a.currency] ? a.currency : "PHP", group: a.wallet_group || ""
       }));
     }
 
     if (cashTxRes.data) {
       appState.cashTransactions = cashTxRes.data.map(c => ({
         id: c.id, type: c.type, accountId: c.account_id, accountName: c.account_name, amount: Number(c.amount || 0),
-        category: c.category, person: c.person, date: c.date, notes: c.notes, refId: c.ref_id, refType: c.ref_type
+        category: c.category, person: c.person, date: c.date, notes: c.notes, refId: c.ref_id, refType: c.ref_type,
+        // amount is in the wallet's currency; php is the same money in pesos
+        currency: c.currency || "PHP", php: c.php_amount === undefined || c.php_amount === null ? Number(c.amount || 0) : Number(c.php_amount),
+        // Transfers: what arrived (after any fee or conversion) and the fee itself
+        received: c.received === undefined || c.received === null ? Number(c.amount || 0) : Number(c.received),
+        receivedCurrency: c.received_currency || c.currency || "PHP", fee: Number(c.fee || 0)
       }));
     }
 
@@ -548,6 +610,12 @@ async function reloadState() {
       if (rationRow?.value) {
         try {
           appState.piggeryRation = typeof rationRow.value === "string" ? JSON.parse(rationRow.value) : rationRow.value;
+        } catch(e) {}
+      }
+      const fxRow = list.find(s => s && s.key === "fx_rates");
+      if (fxRow?.value) {
+        try {
+          appState.fxRates = typeof fxRow.value === "string" ? JSON.parse(fxRow.value) : fxRow.value;
         } catch(e) {}
       }
       const trackersRow = list.find(s => s && s.key === "trackers");

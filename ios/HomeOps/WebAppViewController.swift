@@ -7,14 +7,18 @@ import WebKit
 /// Records are saved by NativeBridge as files in the app's own storage.
 final class WebAppViewController: UIViewController, WKNavigationDelegate, WKUIDelegate {
 
-    /// The app's canvas colour (#F1F6F2), shown behind the page while it loads
-    static let canvas = UIColor(red: 241.0 / 255.0, green: 246.0 / 255.0, blue: 242.0 / 255.0, alpha: 1.0)
+    /// The dark of the Home screen's top (#111816), shown behind the page while it loads
+    static let canvas = UIColor(red: 17.0 / 255.0, green: 24.0 / 255.0, blue: 22.0 / 255.0, alpha: 1.0)
 
     private var webView: WKWebView!
     private let schemeHandler = LocalSchemeHandler()
     private let bridge = NativeBridge()
 
-    override var preferredStatusBarStyle: UIStatusBarStyle { .darkContent }
+    /// The page's theme-color says what is under the clock: dark on Home, silver on the other screens
+    private var themeWatch: NSKeyValueObservation?
+    private var darkTop = true
+
+    override var preferredStatusBarStyle: UIStatusBarStyle { darkTop ? .lightContent : .darkContent }
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -50,6 +54,12 @@ final class WebAppViewController: UIViewController, WKNavigationDelegate, WKUIDe
             webView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
         ])
         self.webView = webView
+        themeWatch = webView.observe(\.themeColor, options: [.new]) { [weak self] view, _ in
+            var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0
+            guard let self = self, let color = view.themeColor, color.getRed(&r, green: &g, blue: &b, alpha: nil) else { return }
+            self.darkTop = (r + g + b) / 3 < 0.5
+            self.setNeedsStatusBarAppearanceUpdate()
+        }
 
         if let start = URL(string: "\(LocalSchemeHandler.scheme)://\(LocalSchemeHandler.host)/index.html") {
             webView.load(URLRequest(url: start))
